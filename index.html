@@ -58,6 +58,11 @@
                 <stop offset="55%" stop-color="#00f5b8"/>
                 <stop offset="100%" stop-color="#19ff8c"/>
               </linearGradient>
+              <linearGradient id="speedGrad2wd" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ff4d4d"/>
+                <stop offset="55%" stop-color="#ff6b6b"/>
+                <stop offset="100%" stop-color="#ff8a65"/>
+              </linearGradient>
               <filter id="speedGlow" x="-20%" y="-20%" width="140%" height="140%">
                 <feGaussianBlur stdDeviation="3.5" result="blur"/>
                 <feMerge>
@@ -134,23 +139,63 @@
           <div class="speedCenter">
             <div id="speed" class="speedVal">0.0</div>
             <div id="speedUnit" class="speedUnit">km/h</div>
-            <div class="subSpeedRow">
-              <div class="subSpeedTrack" aria-hidden="true">
-                <div id="subSpeedFill" class="subSpeedFill"></div>
-              </div>
-              <span id="tempWarnIcon" class="tempWarnIcon" hidden aria-label="High motor temperature">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                  <line x1="12" y1="9" x2="12" y2="13"/>
-                  <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/>
-                </svg>
+            <div class="tempIconsRow">
+              <span class="tempIconSlot">
+                <span id="tempColdIcon" class="tempColdIcon" hidden aria-label="Low motor temperature">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="2" x2="12" y2="22"/>
+                    <line x1="3.34" y1="7" x2="20.66" y2="17"/>
+                    <line x1="20.66" y1="7" x2="3.34" y2="17"/>
+                    <polyline points="9 4.5 12 7 15 4.5"/>
+                    <polyline points="9 19.5 12 17 15 19.5"/>
+                    <polyline points="4.5 10.5 7.5 9.5 7 6.5"/>
+                    <polyline points="17 17.5 16.5 14.5 19.5 13.5"/>
+                    <polyline points="19.5 10.5 16.5 9.5 17 6.5"/>
+                    <polyline points="7 17.5 7.5 14.5 4.5 13.5"/>
+                  </svg>
+                </span>
               </span>
+              <span class="tempIconSlot">
+                <span id="tempWarnIcon" class="tempWarnIcon" hidden aria-label="High motor temperature">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                    <line x1="12" y1="9" x2="12" y2="13"/>
+                    <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/>
+                  </svg>
+                </span>
+              </span>
+            </div>
+            <div class="subSpeedTrack" aria-hidden="true">
+              <div id="subSpeedFill" class="subSpeedFill"></div>
             </div>
           </div>
         </section>
 
+        <!-- Bottom corner controls flanking speedometer -->
+        <div class="bottomGaugeBar">
+          <button id="cruiseBtn" class="circleBtn cruiseBtn" type="button" aria-label="Cruise control" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5.5 16.5a8.5 8.5 0 1 1 13 0"/>
+              <line x1="12" y1="13" x2="16.5" y2="8.5"/>
+              <circle cx="12" cy="13" r="1.4" fill="currentColor" stroke="none"/>
+              <path d="M18 5l2.5-1.5"/>
+            </svg>
+          </button>
+
+          <button id="ebrakeBtn" class="circleBtn ebrakeBtn" type="button" aria-label="E-Brake level" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5.5"/>
+              <path d="M4.5 7.5a9.5 9.5 0 0 0 0 9"/>
+              <path d="M19.5 7.5a9.5 9.5 0 0 1 0 9"/>
+              <path d="M12.5 9.2l-2 3.3h3l-2 3.3"/>
+            </svg>
+            <span id="ebrakeBadge" class="ebrakeBadge">A</span>
+          </button>
+        </div>
+
         <!-- Segmented Battery Bar -->
         <section class="batteryRow" aria-label="Battery">
+          <div id="battery" class="batteryPct">— %</div>
           <div class="batteryCapsule">
             <div class="batteryIcon" aria-hidden="true">
               <svg viewBox="0 0 28 16" width="24" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -168,7 +213,6 @@
               <span class="batSeg"></span><span class="batSeg"></span>
             </div>
           </div>
-          <div id="battery" class="batteryPct">— %</div>
         </section>
       </div>
 
@@ -249,8 +293,8 @@
           <button id="mode3" class="hGear hGear3" type="button" aria-label="Gear 4 Sport">4</button>
 
           <div id="shifterKnob" class="shifterKnob" aria-hidden="true">
-            <div class="shifterShaft"></div>
-            <div class="shifterBall"></div>
+            <div id="shifterShaft" class="shifterShaft"></div>
+            <div id="shifterBall" class="shifterBall"></div>
           </div>
         </div>
 
@@ -303,8 +347,6 @@
         <section class="card">
           <h2 class="secTitle">Scooter Controls</h2>
           <div class="row grid2">
-            <button id="cruiseBtn" class="btn" type="button">Cruise</button>
-            <button id="ebrakeBtn" class="btn" type="button">E-Brake</button>
             <button id="unitBtn" class="btn" type="button">Unit</button>
             <button id="limitBtn" class="btn" type="button">Limit</button>
             <button id="gearboxBtn" class="btn" type="button">Gearbox: Open</button>

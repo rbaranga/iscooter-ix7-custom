@@ -56,14 +56,20 @@ function makeMockDomFromHtml() {
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
   const map = new Map();
   for (const id of ids) map.set(id, makeElement(id));
+  const shell = makeElement('shell');
+  shell.className = 'shell';
   map.get('infoPanel').hidden = true;
   map.get('mainView').hidden = true;
   map.get('settingsView').hidden = true;
   return {
     ids,
     map,
+    shell,
     doc: {
       querySelector(sel) {
+        if (sel === '.shell') return shell;
+        if (sel === '.shifterShaft') return map.get('shifterShaft') || null;
+        if (sel === '.shifterBall') return map.get('shifterBall') || null;
         return sel.startsWith('#') ? map.get(sel.slice(1)) || null : null;
       },
       getElementById(id) {
@@ -112,10 +118,10 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
     'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
     'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
-    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempWarnIcon',
-    'batterySegments', 'hGate', 'shifterKnob',
+    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon',
+    'batterySegments', 'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall',
     'mode0', 'mode1', 'mode2', 'mode3',
-    'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn',
+    'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'driveBtn',
     'unitBtn', 'limitBtn', 'lockBtn', 'gearboxBtn',
     'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn', 'menuBtn', 'infoPanel',
     'hdrStatus', 'appStatus', 'versions', 'speed', 'speedUnit', 'motorTemp',
@@ -297,8 +303,8 @@ test('Dashboard Settings view open/close returns to #mainView when active or #co
   sim.stop();
 });
 
-test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, battery, and top buttons', async () => {
-  const { map, doc } = makeMockDomFromHtml();
+test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, gauge, battery, and top/bottom buttons', async () => {
+  const { map, shell, doc } = makeMockDomFromHtml();
   const { transport, writes, notify } = makeBleTransport();
   const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
   const dash = new Dashboard({ ble, el: doc });
@@ -309,6 +315,7 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   await tick();
   assert.equal(ble.connected, true);
   assert.equal(map.get('hdrStatus').textContent, 'Connected');
+  assert.equal(map.get('statusConnBtn').className, 'statusPill');
   assert.ok(map.get('statusDot').className.includes('connected'));
 
   // MANUAL / AUTO pills
@@ -325,10 +332,12 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   assert.equal(dash.gearbox.mode, 'Open');
   assert.equal(map.get('gearAutoBtn').classList.contains('active'), true);
 
-  // 1WD / 2WD pills send 0x3B
+  // 1WD / 2WD pills send 0x3B and toggle .shell.mode-2wd
+  assert.equal(shell.classList.contains('mode-2wd'), false);
   await map.get('drive2wdBtn').dispatch('click');
   await tick();
   assert.equal(dash.driveMode, 1);
+  assert.equal(shell.classList.contains('mode-2wd'), true);
   assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
   assert.equal(map.get('drive1wdBtn').classList.contains('active'), false);
   const w3b2 = writes.find((w) => w[2] === 0x3b && w[5] === 1);
@@ -337,15 +346,18 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   await map.get('drive1wdBtn').dispatch('click');
   await tick();
   assert.equal(dash.driveMode, 0);
+  assert.equal(shell.classList.contains('mode-2wd'), false);
   assert.equal(map.get('drive1wdBtn').classList.contains('active'), true);
 
-  // H-gate click updates data-gear
+  // H-gate click updates data-gear and direct coordinates
   await map.get('mode2').dispatch('click');
   await tick();
   assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
   assert.equal(map.get('mode2').classList.contains('active'), true);
+  assert.equal(map.get('shifterBall').style.transform, 'translate(45px, -45px)');
+  assert.equal(map.get('shifterShaft').style.transform, 'rotate(45deg)');
 
-  // Light and lock top buttons update active + aria-pressed
+  // Light, lock, cruise, and ebrake buttons update active / aria-pressed / badge
   await map.get('lightBtn').dispatch('click');
   await tick();
   assert.equal(map.get('lightBtn').classList.contains('active'), true);
@@ -356,9 +368,42 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   assert.equal(map.get('lockBtn').classList.contains('active'), true);
   assert.equal(map.get('lockBtn').getAttribute('aria-pressed'), 'true');
 
-  // Telemetry frame updates speedArc, subSpeedFill, batterySegments, hGate
+  await map.get('cruiseBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.cruiseOn, true);
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), true);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'true');
+  await map.get('cruiseBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.cruiseOn, false);
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), false);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
+
+  assert.equal(map.get('ebrakeBadge').textContent, 'A');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
+  await map.get('ebrakeBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.ebrakeLevel, 1);
+  assert.equal(map.get('ebrakeBadge').textContent, '1');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
+  assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'true');
+  await map.get('ebrakeBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('ebrakeBadge').textContent, '2');
+  await map.get('ebrakeBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('ebrakeBadge').textContent, '3');
+  await map.get('ebrakeBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.ebrakeLevel, 0);
+  assert.equal(map.get('ebrakeBadge').textContent, 'A');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
+
+  // Telemetry frame updates speedArc, subSpeedFill, batterySegments, hGate, .mode-2wd, cruiseBtn, ebrakeBtn.braking
+  // b[0]=0x18 (lights), b[1]=0x08 (brake ON), b[10]=0x12 (speedMode=2, 2WD=1), b[11]=0x43 (ebrake=2, cruise=1 -> bits: b0-1=ebrake 2, b2=cruise 4 -> 0x06)
+  // Wait: check Telemetry.parse for b[11]: b2=cruise, b5..b4=ebrake? Let's test via buildFrame using real bit positions!
   const p20 = [
-    0x18, 0x00, 0x00, 50, // lights ON, battery 50%
+    0x18, 0x08, 0x00, 50, // lights ON, brake ON (b[1] bit3), battery 50%
     100, 0, 0, 20, 0, 0, // 10.0 km/h, limit 20
     0x12, // speedMode=2, unit=0, 2WD=1
     0x80,
@@ -373,6 +418,8 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   assert.equal(map.get('batterySegments').getAttribute('data-active'), '11');
   assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
   assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
+  assert.equal(shell.classList.contains('mode-2wd'), true);
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), true);
 
   // Dynamic gauge ticks update when maxSpeed > 20
   dash.speedLimitBounds = { min: 6, max: 30 };
@@ -384,15 +431,20 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   await map.get('statusConnBtn').dispatch('click');
   assert.equal(ble.connected, false);
   assert.equal(map.get('hdrStatus').textContent, 'Offline');
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
 
-  // #statusConnBtn exits demoMode back to #connectView
+  // #statusConnBtn gets flatExit class in demoMode and restores statusPill on exit
   dash.setDemoMode(true);
   assert.equal(map.get('hdrStatus').textContent, 'Exit Demo');
   assert.equal(map.get('statusDot').hidden, true);
+  assert.equal(map.get('statusConnBtn').classList.contains('flatExit'), true);
+  assert.equal(map.get('statusConnBtn').className, 'statusPill flatExit');
   await map.get('statusConnBtn').dispatch('click');
   assert.equal(ble.connected, false);
   assert.equal(dash.demoMode, false);
   assert.equal(map.get('statusDot').hidden, false);
+  assert.equal(map.get('statusConnBtn').className, 'statusPill');
+  assert.equal(map.get('statusConnBtn').classList.contains('flatExit'), false);
   assert.equal(map.get('connectView').hidden, false);
   assert.equal(map.get('mainView').hidden, true);
 });
@@ -464,17 +516,20 @@ test('Dashboard initial connect screen: #initDemoBtn enters/exits demo and #init
   sim.stop();
 });
 
-test('Dashboard motor temperature bar updates subSpeedFill clipPath/data-pct and toggles #tempWarnIcon above 80 °C', async () => {
+test('Dashboard motor temperature bar updates subSpeedFill and toggles #tempColdIcon (<10 °C) and #tempWarnIcon (>80 °C)', async () => {
   const { map, doc } = makeMockDomFromHtml();
   const { transport, notify } = makeBleTransport();
   const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
   const dash = new Dashboard({ ble, el: doc });
   dash.init();
 
+  assert.equal(map.get('tempColdIcon').hidden, true);
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
   await map.get('connBtn').dispatch('click');
   await tick();
 
-  // Send initial 0x20 frame so 0x21 updates trigger _render
+  // Send initial 0x20 frame without 0x21 telemetry -> both temp icons stay hidden
   const p20 = new Uint8Array([
     0x00, 0x00, 0x00, 80,
     0, 0, 0, 20, 0, 0,
@@ -483,6 +538,8 @@ test('Dashboard motor temperature bar updates subSpeedFill clipPath/data-pct and
   ]);
   notify(buildFrame(0x20, 0x03, p20));
   await tick();
+  assert.equal(map.get('tempColdIcon').hidden, true);
+  assert.equal(map.get('tempWarnIcon').hidden, true);
 
   const sendTemp = async (temp) => {
     const p21 = new Uint8Array(17);
@@ -495,25 +552,195 @@ test('Dashboard motor temperature bar updates subSpeedFill clipPath/data-pct and
   assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 100.0% 0 0 round 999px)');
   assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '0.0');
   assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '0');
+  assert.equal(map.get('tempColdIcon').hidden, false);
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
+  await sendTemp(9);
+  assert.equal(map.get('tempColdIcon').hidden, false);
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
+  await sendTemp(10);
+  assert.equal(map.get('tempColdIcon').hidden, true);
   assert.equal(map.get('tempWarnIcon').hidden, true);
 
   await sendTemp(40);
   assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 50.0% 0 0 round 999px)');
   assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '50.0');
   assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '40');
+  assert.equal(map.get('tempColdIcon').hidden, true);
   assert.equal(map.get('tempWarnIcon').hidden, true);
 
   await sendTemp(80);
   assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 0.0% 0 0 round 999px)');
   assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '100.0');
   assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '80');
+  assert.equal(map.get('tempColdIcon').hidden, true);
   assert.equal(map.get('tempWarnIcon').hidden, true);
 
   await sendTemp(81);
   assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 0.0% 0 0 round 999px)');
   assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '100.0');
   assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '81');
+  assert.equal(map.get('tempColdIcon').hidden, true);
   assert.equal(map.get('tempWarnIcon').hidden, false);
+
+  await ble.disconnect();
+  await tick();
+  assert.equal(map.get('tempColdIcon').hidden, true);
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+});
+
+test('Dashboard H-gate uses direct (x, y) coordinates and interpolates 2->3 and 1->4 through center pivot', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+
+  // Initial snap to gear 0 (-45, -45)
+  assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, -45px)');
+  assert.equal(map.get('shifterShaft').style.transform, 'rotate(-45deg)');
+
+  // All 4 gear coordinates snap directly without RAF
+  const expected = [
+    { x: -45, y: -45, angle: -45 },
+    { x: -45, y: 45, angle: -135 },
+    { x: 45, y: -45, angle: 45 },
+    { x: 45, y: 45, angle: 135 },
+  ];
+  for (let g = 0; g < 4; g++) {
+    dash._setHGateGear(g);
+    assert.equal(map.get('shifterBall').style.transform, `translate(${expected[g].x}px, ${expected[g].y}px)`);
+    assert.equal(map.get('shifterShaft').style.transform, `rotate(${expected[g].angle}deg)`);
+  }
+
+  // Test RAF cubic ease-out interpolation for 2->3 (gear 1 -> gear 2) passes through (0, 0), never through gear 1 (-45,-45) or gear 4 (45,45)
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCaf = globalThis.cancelAnimationFrame;
+  const origNow = performance.now;
+  let nowMs = 0;
+  const rafQueue = [];
+  globalThis.requestAnimationFrame = (cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  performance.now = () => nowMs;
+
+  try {
+    dash._setHGateGear(1);
+    while (rafQueue.length) {
+      nowMs += 220;
+      const cb = rafQueue.shift();
+      cb(nowMs);
+    }
+    assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, 45px)');
+
+    // Transition gear 1 -> 2 (2 -> 3 on H-gate)
+    const visited = [];
+    dash._setHGateGear(2);
+    // Midpoint where cubic ease = 0.5 -> t = 1 - cbrt(0.5) ≈ 0.2063 -> elapsed ≈ 45.39ms
+    nowMs += 220 * (1 - Math.cbrt(0.5));
+    if (rafQueue.length) {
+      const cb = rafQueue.shift();
+      cb(nowMs);
+      visited.push({
+        x: Number(map.get('shifterBall').getAttribute('data-x')),
+        y: Number(map.get('shifterBall').getAttribute('data-y')),
+        len: Number(map.get('shifterShaft').getAttribute('data-len')),
+      });
+    }
+    // Finish animation
+    while (rafQueue.length) {
+      nowMs += 220;
+      const cb = rafQueue.shift();
+      cb(nowMs);
+    }
+    assert.equal(visited[0].x, 0);
+    assert.equal(visited[0].y, 0);
+    assert.equal(visited[0].len, 0);
+    assert.equal(map.get('shifterBall').style.transform, 'translate(45px, -45px)');
+    assert.equal(map.get('shifterShaft').style.transform, 'rotate(45deg)');
+
+    // Reverse 3 -> 2 (gear 2 -> gear 1) also passes through (0, 0)
+    dash._setHGateGear(1);
+    nowMs += 220 * (1 - Math.cbrt(0.5));
+    if (rafQueue.length) {
+      rafQueue.shift()(nowMs);
+      assert.equal(Number(map.get('shifterBall').getAttribute('data-x')), 0);
+      assert.equal(Number(map.get('shifterBall').getAttribute('data-y')), 0);
+    }
+    while (rafQueue.length) {
+      nowMs += 220;
+      rafQueue.shift()(nowMs);
+    }
+    assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, 45px)');
+
+    // Transition 1 -> 4 (gear 0 -> gear 3) passes through (0, 0)
+    dash._setHGateGear(0);
+    while (rafQueue.length) {
+      nowMs += 220;
+      rafQueue.shift()(nowMs);
+    }
+    dash._setHGateGear(3);
+    nowMs += 220 * (1 - Math.cbrt(0.5));
+    if (rafQueue.length) {
+      rafQueue.shift()(nowMs);
+      assert.equal(Number(map.get('shifterBall').getAttribute('data-x')), 0);
+      assert.equal(Number(map.get('shifterBall').getAttribute('data-y')), 0);
+    }
+    while (rafQueue.length) {
+      nowMs += 220;
+      rafQueue.shift()(nowMs);
+    }
+    assert.equal(map.get('shifterBall').style.transform, 'translate(45px, 45px)');
+    assert.equal(map.get('shifterShaft').style.transform, 'rotate(135deg)');
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCaf;
+    performance.now = origNow;
+  }
+});
+
+test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/braking', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, notify } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+
+  await map.get('connBtn').dispatch('click');
+  await tick();
+
+  // p20[1]=0x08 (brake=true), p20[10]=0x40 (ebrake=2), p20[11]=0xc0 (zeroStart=true, cruise=true)
+  const p20On = new Uint8Array([
+    0x00, 0x08, 0x00, 80,
+    0, 0, 0, 20, 0, 0,
+    0x40, 0xc0,
+    0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ]);
+  notify(buildFrame(0x20, 0x03, p20On));
+  await tick();
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), true);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'true');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), true);
+  assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'true');
+  assert.equal(map.get('ebrakeBadge').textContent, '2');
+
+  // Clear brake, cruise, ebrake
+  const p20Off = new Uint8Array([
+    0x00, 0x00, 0x00, 80,
+    0, 0, 0, 20, 0, 0,
+    0x00, 0x80,
+    0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ]);
+  notify(buildFrame(0x20, 0x03, p20Off));
+  await tick();
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), false);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
+  assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'false');
+  assert.equal(map.get('ebrakeBadge').textContent, 'A');
 
   await ble.disconnect();
 });

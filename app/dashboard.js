@@ -12,6 +12,13 @@ const GEAR_KMH = [6, 10, 15, 20];
 const EBRAKE_LABELS = ['Adaptive', 'Weak', 'Medium', 'Strong'];
 const COUNTRY_LABELS = { 1: 'US', 2: 'EU', 3: 'DE', 4: 'ES', 5: 'BR', 6: 'RU' };
 const SUPPLIER_LABELS = { 3: 'BSW' };
+const H_GATE_COORDS = [
+  { x: -45, y: -45 }, // 0: Gear 1 (top-left)
+  { x: -45, y: 45 },  // 1: Gear 2 (bottom-left)
+  { x: 45, y: -45 },  // 2: Gear 3 (top-right)
+  { x: 45, y: 45 },   // 3: Gear 4 (bottom-right)
+];
+const SHIFTER_ANIM_MS = 220;
 
 function fmtVer(v) {
   return `${v >>> 5}.${String(v & 0x1f).padStart(2, '0')}`;
@@ -29,6 +36,7 @@ export class Dashboard {
     this.locked = false;
     this.cruiseOn = false;
     this.ebrakeLevel = 0;
+    this.braking = false;
     this.driveMode = 0;
     this.unit = 0;
     this.speedLimit = 20;
@@ -41,6 +49,9 @@ export class Dashboard {
     this._lastTelemetry = null;
     this._lastExtended = null;
     this._lastGaugeMax = 20;
+    this._shifterPos = null;
+    this._shifterTargetGear = null;
+    this._shifterRaf = null;
     this._promptFn = promptFn || (typeof globalThis.prompt === 'function' ? globalThis.prompt.bind(globalThis) : null);
 
     // Bound handlers
@@ -59,6 +70,7 @@ export class Dashboard {
     if (this._refs.settingsView) this._refs.settingsView.hidden = true;
     if (this._refs.mainView) this._refs.mainView.hidden = true;
     if (this._refs.connectView) this._refs.connectView.hidden = false;
+    if (this._refs.tempColdIcon) this._refs.tempColdIcon.hidden = true;
     if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
     this._wireControls();
     this._setHGateGear(this.gearbox.gear);
@@ -98,6 +110,9 @@ export class Dashboard {
     } else if (this.ble && this.ble.connected) {
       this._startBleTelemetry();
     } else {
+      this.braking = false;
+      if (this._refs.tempColdIcon) this._refs.tempColdIcon.hidden = true;
+      if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
       this._setStatus('Offline', '');
     }
 
@@ -174,6 +189,7 @@ export class Dashboard {
     this.locked = telemetry.locked;
     this.cruiseOn = telemetry.cruise;
     this.ebrakeLevel = telemetry.ebrake;
+    this.braking = !!telemetry.brake;
     this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
     this.unit = telemetry.unit;
     this.speedLimit = telemetry.speedLimit;
@@ -220,7 +236,8 @@ export class Dashboard {
         r.speedArc.setAttribute('stroke-dashoffset', dashOffset);
       }
     }
-    const temp = ext && ext.motorTemp !== undefined ? ext.motorTemp : 0;
+    const hasTemp = !!(ext && ext.motorTemp !== undefined);
+    const temp = hasTemp ? ext.motorTemp : 0;
     const tempPct = Math.max(0, Math.min(100, (temp / 80) * 100));
     if (r.subSpeedFill) {
       if (r.subSpeedFill.style) {
@@ -229,7 +246,8 @@ export class Dashboard {
       r.subSpeedFill.setAttribute?.('data-temp', String(Math.round(temp)));
       r.subSpeedFill.setAttribute?.('data-pct', tempPct.toFixed(1));
     }
-    if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(temp > 80);
+    if (r.tempColdIcon) r.tempColdIcon.hidden = !(hasTemp && temp < 10);
+    if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(hasTemp && temp > 80);
 
     // Gear + active riding mode button highlight + H-gate + mode badge
     if (r.gear) r.gear.textContent = String(t.speedMode);
@@ -239,7 +257,7 @@ export class Dashboard {
     this._setHGateGear(t.speedMode);
     this._updateModeBadge();
     this._updateDrivePills();
-    this._updateTopButtons();
+    this._updateTopButtons(!!t.brake);
 
     // Battery / segmented bar / voltage / current / power
     if (r.battery) r.battery.textContent = `${t.battery} %`;
@@ -335,6 +353,65 @@ export class Dashboard {
         btn.classList.toggle('active', idx === g);
       }
     }
+
+    if (this._shifterTargetGear === g && this._shifterPos !== null) return;
+    this._shifterTargetGear = g;
+
+    if (this._shifterRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._shifterRaf);
+      this._shifterRaf = null;
+    }
+
+    const { x: tx, y: ty } = H_GATE_COORDS[g];
+    if (!this._shifterPos || typeof requestAnimationFrame !== 'function') {
+      this._shifterPos = { x: tx, y: ty };
+      this._applyShifterPos(tx, ty);
+      return;
+    }
+
+    const startX = this._shifterPos.x;
+    const startY = this._shifterPos.y;
+    const nowFn = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now());
+    const startTime = nowFn();
+
+    const step = () => {
+      const t = Math.min(1, Math.max(0, (nowFn() - startTime) / SHIFTER_ANIM_MS));
+      const ease = 1 - Math.pow(1 - t, 3);
+      const x = startX + (tx - startX) * ease;
+      const y = startY + (ty - startY) * ease;
+      this._shifterPos = { x, y };
+      this._applyShifterPos(x, y);
+      if (t < 1) {
+        this._shifterRaf = requestAnimationFrame(step);
+      } else {
+        this._shifterRaf = null;
+      }
+    };
+    this._shifterRaf = requestAnimationFrame(step);
+  }
+
+  _applyShifterPos(x, y) {
+    const r = this._refs;
+    const ball = r.shifterBall || r.shifterKnob?.querySelector?.('.shifterBall') || this.el?.querySelector?.('.shifterBall');
+    const shaft = r.shifterShaft || r.shifterKnob?.querySelector?.('.shifterShaft') || this.el?.querySelector?.('.shifterShaft');
+    const len = Math.hypot(x, y);
+    const angleDeg = len > 0.01 ? (Math.atan2(x, -y) * 180) / Math.PI : 0;
+    const fmt = (n) => Number(n.toFixed(2));
+    if (ball) {
+      if (ball.style) ball.style.transform = `translate(${fmt(x)}px, ${fmt(y)}px)`;
+      ball.setAttribute?.('data-x', String(fmt(x)));
+      ball.setAttribute?.('data-y', String(fmt(y)));
+    }
+    if (shaft) {
+      if (shaft.style) {
+        shaft.style.transform = `rotate(${fmt(angleDeg)}deg)`;
+        shaft.style.height = `${fmt(len)}px`;
+      }
+      shaft.setAttribute?.('data-angle', String(fmt(angleDeg)));
+      shaft.setAttribute?.('data-len', String(fmt(len)));
+    }
   }
 
   _updateDrivePills() {
@@ -348,9 +425,13 @@ export class Dashboard {
       r.drive2wdBtn.classList?.toggle('active', is2wd);
       r.drive2wdBtn.setAttribute?.('aria-pressed', String(is2wd));
     }
+    const shell = this.el?.querySelector?.('.shell');
+    if (shell && shell.classList) {
+      shell.classList.toggle('mode-2wd', is2wd);
+    }
   }
 
-  _updateTopButtons() {
+  _updateTopButtons(isBraking = this.braking) {
     const r = this._refs;
     if (r.lightBtn) {
       r.lightBtn.classList?.toggle('active', !!this.headlightOn);
@@ -359,6 +440,20 @@ export class Dashboard {
     if (r.lockBtn) {
       r.lockBtn.classList?.toggle('active', !!this.locked);
       r.lockBtn.setAttribute?.('aria-pressed', String(!!this.locked));
+    }
+    if (r.cruiseBtn) {
+      r.cruiseBtn.classList?.toggle('active', !!this.cruiseOn);
+      r.cruiseBtn.setAttribute?.('aria-pressed', String(!!this.cruiseOn));
+    }
+    const ebrakeLevel = Math.max(0, Math.min(3, Math.trunc(this.ebrakeLevel || 0)));
+    if (r.ebrakeBtn) {
+      r.ebrakeBtn.classList?.toggle('active', ebrakeLevel > 0);
+      r.ebrakeBtn.classList?.toggle('braking', !!isBraking);
+      r.ebrakeBtn.setAttribute?.('aria-pressed', String(ebrakeLevel > 0));
+      r.ebrakeBtn.setAttribute?.('data-level', String(ebrakeLevel));
+    }
+    if (r.ebrakeBadge) {
+      r.ebrakeBadge.textContent = ebrakeLevel === 0 ? 'A' : String(ebrakeLevel);
     }
   }
 
@@ -416,16 +511,16 @@ export class Dashboard {
     const ids = [
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
-      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempWarnIcon',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'speedLimit', 'zeroStart', 'versions', 'wakeLockStatus', 'limitBounds',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
       'demoPad', 'menuBtn', 'infoPanel',
-      'hGate', 'shifterKnob', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
+      'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
-      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn', 'unitBtn',
+      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'driveBtn', 'unitBtn',
       'limitBtn', 'lockBtn', 'gearboxBtn',
       'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn',
     ];
@@ -445,13 +540,23 @@ export class Dashboard {
       if (r.mainView) r.mainView.hidden = !isActive;
     }
 
+    if (!isActive) {
+      this.braking = false;
+      if (r.tempColdIcon) r.tempColdIcon.hidden = true;
+      if (r.tempWarnIcon) r.tempWarnIcon.hidden = true;
+      this._updateTopButtons(false);
+    }
+
     if (r.statusDot) r.statusDot.hidden = this.demoMode;
     if (r.hdrStatus && this.demoMode) {
       r.hdrStatus.textContent = 'Exit Demo';
       r.hdrStatus.className = 'status demo';
     }
-    if (r.statusConnBtn && typeof r.statusConnBtn.setAttribute === 'function') {
-      r.statusConnBtn.setAttribute('aria-label', this.demoMode ? 'Exit Demo Mode' : 'Bluetooth connection status');
+    if (r.statusConnBtn) {
+      r.statusConnBtn.className = this.demoMode ? 'statusPill flatExit' : 'statusPill';
+      if (typeof r.statusConnBtn.setAttribute === 'function') {
+        r.statusConnBtn.setAttribute('aria-label', this.demoMode ? 'Exit Demo Mode' : 'Bluetooth connection status');
+      }
     }
 
     if (r.demoBtn) r.demoBtn.textContent = this.demoMode ? 'Exit Demo' : 'Demo Mode';
@@ -596,6 +701,7 @@ export class Dashboard {
     if (r.cruiseBtn) {
       r.cruiseBtn.addEventListener('click', () => {
         this.cruiseOn = !this.cruiseOn;
+        this._updateTopButtons();
         this._sendControl(controls.cruise(this.cruiseOn));
       });
     }
@@ -604,6 +710,7 @@ export class Dashboard {
     if (r.ebrakeBtn) {
       r.ebrakeBtn.addEventListener('click', () => {
         this.ebrakeLevel = (this.ebrakeLevel + 1) % 4;
+        this._updateTopButtons();
         this._sendControl(controls.ebrake(this.ebrakeLevel));
       });
     }
