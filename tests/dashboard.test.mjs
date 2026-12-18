@@ -107,6 +107,10 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   const dash = new Dashboard({ el: doc });
   dash.init();
   for (const id of [
+    'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
+    'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
+    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill',
+    'batterySegments', 'hGate', 'shifterKnob',
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn',
     'unitBtn', 'limitBtn', 'lockBtn', 'gearboxBtn',
@@ -115,6 +119,8 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   ]) {
     assert.ok(dash._refs[id], `missing cached ref #${id}`);
   }
+  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('settingsView').hidden, true);
   assert.ok(map.get('infoPanel').hidden === true);
   map.get('menuBtn').dispatch('click');
   assert.equal(map.get('infoPanel').hidden, false);
@@ -246,4 +252,115 @@ test('Dashboard Demo mode wires Accel/Brake to Simulator with zero BLE calls', a
   assert.equal(dash.demoMode, false);
   assert.equal(map.get('demoPad').style.display, 'none');
   sim.stop();
+});
+
+test('Dashboard Settings view open/close toggles #mainView and #settingsView', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+
+  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('settingsView').hidden, true);
+
+  await map.get('settingsBtn').dispatch('click');
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('settingsView').hidden, false);
+
+  await map.get('settingsCloseBtn').dispatch('click');
+  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('settingsView').hidden, true);
+});
+
+test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, battery, and top buttons', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, writes, notify } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+
+  // Connect via #statusConnBtn
+  await map.get('statusConnBtn').dispatch('click');
+  await tick();
+  assert.equal(ble.connected, true);
+  assert.equal(map.get('hdrStatus').textContent, 'Connected');
+  assert.ok(map.get('statusDot').className.includes('connected'));
+
+  // MANUAL / AUTO pills
+  assert.equal(dash.gearbox.mode, 'Open');
+  assert.equal(map.get('gearAutoBtn').classList.contains('active'), true);
+  assert.equal(map.get('gearManualBtn').classList.contains('active'), false);
+
+  await map.get('gearManualBtn').dispatch('click');
+  assert.equal(dash.gearbox.mode, 'Closed');
+  assert.equal(map.get('gearManualBtn').classList.contains('active'), true);
+  assert.equal(map.get('gearAutoBtn').classList.contains('active'), false);
+
+  await map.get('gearAutoBtn').dispatch('click');
+  assert.equal(dash.gearbox.mode, 'Open');
+  assert.equal(map.get('gearAutoBtn').classList.contains('active'), true);
+
+  // 1WD / 2WD pills send 0x3B
+  await map.get('drive2wdBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.driveMode, 1);
+  assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
+  assert.equal(map.get('drive1wdBtn').classList.contains('active'), false);
+  const w3b2 = writes.find((w) => w[2] === 0x3b && w[5] === 1);
+  assert.ok(w3b2, '2WD pill must write 0x3B [1]');
+
+  await map.get('drive1wdBtn').dispatch('click');
+  await tick();
+  assert.equal(dash.driveMode, 0);
+  assert.equal(map.get('drive1wdBtn').classList.contains('active'), true);
+
+  // H-gate click updates data-gear
+  await map.get('mode2').dispatch('click');
+  await tick();
+  assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
+  assert.equal(map.get('mode2').classList.contains('active'), true);
+
+  // Light and lock top buttons update active + aria-pressed
+  await map.get('lightBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('lightBtn').classList.contains('active'), true);
+  assert.equal(map.get('lightBtn').getAttribute('aria-pressed'), 'true');
+
+  await map.get('lockBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('lockBtn').classList.contains('active'), true);
+  assert.equal(map.get('lockBtn').getAttribute('aria-pressed'), 'true');
+
+  // Telemetry frame updates speedArc, subSpeedFill, batterySegments, hGate
+  const p20 = [
+    0x18, 0x00, 0x00, 50, // lights ON, battery 50%
+    100, 0, 0, 20, 0, 0, // 10.0 km/h, limit 20
+    0x12, // speedMode=2, unit=0, 2WD=1
+    0x80,
+    0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ];
+  notify(buildFrame(0x20, 0x03, new Uint8Array(p20)));
+  await tick();
+
+  assert.equal(map.get('speedArc').getAttribute('stroke-dashoffset'), '50.0');
+  assert.equal(map.get('subSpeedFill').style.width, '50.0%');
+  assert.equal(map.get('batterySegments').getAttribute('data-active'), '11');
+  assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
+  assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
+
+  // Dynamic gauge ticks update when maxSpeed > 20
+  dash.speedLimitBounds = { min: 6, max: 30 };
+  notify(buildFrame(0x20, 0x03, new Uint8Array(p20)));
+  await tick();
+  assert.ok(String(map.get('speedTicks').innerHTML).includes('>30</text>'));
+
+  // Disconnect via #statusConnBtn
+  await map.get('statusConnBtn').dispatch('click');
+  assert.equal(ble.connected, false);
+  assert.equal(map.get('hdrStatus').textContent, 'Offline');
+
+  // #statusConnBtn is ignored in demoMode
+  dash.setDemoMode(true);
+  await map.get('statusConnBtn').dispatch('click');
+  assert.equal(ble.connected, false);
+  dash.setDemoMode(false);
 });

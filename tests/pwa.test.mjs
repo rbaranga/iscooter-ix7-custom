@@ -42,10 +42,8 @@ test('R2 Zero build: package.json has no runtime dependencies', () => {
   assert.equal(pkg.dependencies, undefined);
 });
 
-test('R14 Design: flat dark CSS with tabular numerals, >= 44px targets, no gradients or glows', () => {
+test('R14 Design: dark cockpit CSS with tabular numerals and >= 44px touch targets', () => {
   const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
-  assert.equal(/gradient\(/i.test(css), false, 'no CSS gradients');
-  assert.equal(/box-shadow|text-shadow/i.test(css), false, 'no glow shadows');
   assert.ok(css.includes('tabular-nums'));
   assert.ok(css.includes('44px') || css.includes('48px'));
 });

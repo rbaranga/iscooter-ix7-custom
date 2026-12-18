@@ -40,6 +40,7 @@ export class Dashboard {
     this._unsubConn = null;
     this._lastTelemetry = null;
     this._lastExtended = null;
+    this._lastGaugeMax = 20;
     this._promptFn = promptFn || (typeof globalThis.prompt === 'function' ? globalThis.prompt.bind(globalThis) : null);
 
     // Bound handlers
@@ -55,7 +56,12 @@ export class Dashboard {
 
   init() {
     this._cacheRefs();
+    if (this._refs.settingsView) this._refs.settingsView.hidden = true;
+    if (this._refs.mainView) this._refs.mainView.hidden = false;
     this._wireControls();
+    this._setHGateGear(this.gearbox.gear);
+    this._updateDrivePills();
+    this._updateTopButtons();
     if (this.ble && typeof this.ble.onConnectionChange === 'function') {
       this._unsubConn = this.ble.onConnectionChange((isConn, reason) => {
         this.connected = isConn;
@@ -198,22 +204,39 @@ export class Dashboard {
     if (r.speed) r.speed.textContent = speedDisp;
     if (r.speedUnit) r.speedUnit.textContent = t.unit === 1 ? 'mph' : 'km/h';
 
-    // Gear + active riding mode button highlight + mode badge
+    // Speedometer arc, ticks, and sub-speed pill bar
+    const maxScale = Math.max(20, this.speedLimitBounds.max || 20, this.speedLimit || 20);
+    if (maxScale !== this._lastGaugeMax && r.speedTicks) {
+      this._lastGaugeMax = maxScale;
+      r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale);
+    }
+    const arcRatio = Math.max(0, Math.min(1, t.speed / maxScale));
+    const dashOffset = (100 * (1 - arcRatio)).toFixed(1);
+    if (r.speedArc) {
+      if (r.speedArc.style) r.speedArc.style.strokeDashoffset = dashOffset;
+      if (typeof r.speedArc.setAttribute === 'function') {
+        r.speedArc.setAttribute('stroke-dashoffset', dashOffset);
+      }
+    }
+    if (r.subSpeedFill && r.subSpeedFill.style) {
+      const limit = Math.max(1, t.speedLimit || this.speedLimit || 20);
+      const subPct = Math.max(0, Math.min(100, (t.speed / limit) * 100)).toFixed(1);
+      r.subSpeedFill.style.width = `${subPct}%`;
+    }
+
+    // Gear + active riding mode button highlight + H-gate + mode badge
     if (r.gear) r.gear.textContent = String(t.speedMode);
     if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[t.speedMode] ?? '—';
     if (r.gearKmh) r.gearKmh.textContent = GEAR_KMH[t.speedMode] != null ? `${GEAR_KMH[t.speedMode]} km/h` : '—';
 
-    for (const g of [0, 1, 2, 3]) {
-      const btn = r[`mode${g}`];
-      if (btn && btn.classList) {
-        btn.classList.toggle('active', t.speedMode === g);
-      }
-    }
-
+    this._setHGateGear(t.speedMode);
     this._updateModeBadge();
+    this._updateDrivePills();
+    this._updateTopButtons();
 
-    // Battery / voltage / current / power
+    // Battery / segmented bar / voltage / current / power
     if (r.battery) r.battery.textContent = `${t.battery} %`;
+    this._renderBatterySegments(t.battery);
     if (r.voltage) r.voltage.textContent = ext ? ext.voltage.toFixed(2) + ' V' : '— V';
     if (r.current) r.current.textContent = ext ? ext.current.toFixed(2) + ' A' : '— A';
     if (r.power) r.power.textContent = ext ? ext.power.toFixed(1) + ' W' : '— W';
@@ -281,17 +304,118 @@ export class Dashboard {
     if (r.modeBadge) r.modeBadge.textContent = badge;
     if (r.gearboxBtn) r.gearboxBtn.textContent = `Gearbox: ${gbMode}`;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
+
+    const isManual = gbMode === 'Closed';
+    if (r.gearManualBtn) {
+      r.gearManualBtn.classList?.toggle('active', isManual);
+      r.gearManualBtn.setAttribute?.('aria-pressed', String(isManual));
+    }
+    if (r.gearAutoBtn) {
+      r.gearAutoBtn.classList?.toggle('active', !isManual);
+      r.gearAutoBtn.setAttribute?.('aria-pressed', String(!isManual));
+    }
+  }
+
+  _setHGateGear(gear) {
+    const r = this._refs;
+    const g = Math.max(0, Math.min(3, Math.trunc(gear || 0)));
+    if (r.hGate && typeof r.hGate.setAttribute === 'function') {
+      r.hGate.setAttribute('data-gear', String(g));
+    }
+    for (const idx of [0, 1, 2, 3]) {
+      const btn = r[`mode${idx}`];
+      if (btn && btn.classList) {
+        btn.classList.toggle('active', idx === g);
+      }
+    }
+  }
+
+  _updateDrivePills() {
+    const r = this._refs;
+    const is2wd = this.driveMode === 1;
+    if (r.drive1wdBtn) {
+      r.drive1wdBtn.classList?.toggle('active', !is2wd);
+      r.drive1wdBtn.setAttribute?.('aria-pressed', String(!is2wd));
+    }
+    if (r.drive2wdBtn) {
+      r.drive2wdBtn.classList?.toggle('active', is2wd);
+      r.drive2wdBtn.setAttribute?.('aria-pressed', String(is2wd));
+    }
+  }
+
+  _updateTopButtons() {
+    const r = this._refs;
+    if (r.lightBtn) {
+      r.lightBtn.classList?.toggle('active', !!this.headlightOn);
+      r.lightBtn.setAttribute?.('aria-pressed', String(!!this.headlightOn));
+    }
+    if (r.lockBtn) {
+      r.lockBtn.classList?.toggle('active', !!this.locked);
+      r.lockBtn.setAttribute?.('aria-pressed', String(!!this.locked));
+    }
+  }
+
+  _renderBatterySegments(batteryPct) {
+    const segWrap = this._refs.batterySegments;
+    if (!segWrap) return;
+    const pct = Math.max(0, Math.min(100, Math.round(batteryPct || 0)));
+    const children = segWrap.children;
+    const total = children && children.length ? children.length : 22;
+    const active = Math.round((pct / 100) * total);
+    if (typeof segWrap.setAttribute === 'function') {
+      segWrap.setAttribute('data-active', String(active));
+      segWrap.setAttribute('data-pct', String(pct));
+    }
+    if (children) {
+      for (let i = 0; i < children.length; i++) {
+        children[i].classList?.toggle('on', i < active);
+      }
+    }
+  }
+
+  _buildSpeedTicksSvg(maxScale) {
+    const cx = 160;
+    const cy = 140;
+    const rRing = 110;
+    const parts = [];
+    const totalSub = 40;
+    for (let i = 0; i <= totalSub; i++) {
+      const frac = i / totalSub;
+      const deg = 150 + frac * 240;
+      const rad = (deg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const isMajor = i % 4 === 0;
+      const rIn = isMajor ? rRing - 11 : rRing - 5;
+      const rOut = rRing;
+      const x1 = (cx + rIn * cos).toFixed(1);
+      const y1 = (cy + rIn * sin).toFixed(1);
+      const x2 = (cx + rOut * cos).toFixed(1);
+      const y2 = (cy + rOut * sin).toFixed(1);
+      parts.push(`<line class="${isMajor ? 'tickMajor' : 'tickMinor'}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+      if (isMajor) {
+        const labelVal = Math.round(frac * maxScale);
+        const lx = (cx + 86 * cos).toFixed(1);
+        const ly = (cy + 86 * sin).toFixed(1);
+        parts.push(`<text class="tickLabel" x="${lx}" y="${ly}">${labelVal}</text>`);
+      }
+    }
+    return parts.join('');
   }
 
   // ------------------------------------------------------------------ DOM refs
 
   _cacheRefs() {
     const ids = [
-      'speed', 'speedUnit', 'gear', 'gearLabel', 'gearKmh', 'modeBadge',
-      'battery', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
+      'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill',
+      'gear', 'gearLabel', 'gearKmh', 'modeBadge',
+      'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'speedLimit', 'zeroStart', 'versions', 'wakeLockStatus', 'limitBounds',
-      'hdrStatus', 'appStatus', 'status', 'demoPad', 'menuBtn', 'infoPanel',
+      'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
+      'demoPad', 'menuBtn', 'infoPanel',
+      'hGate', 'shifterKnob', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn', 'unitBtn',
       'limitBtn', 'lockBtn', 'gearboxBtn',
@@ -332,6 +456,9 @@ export class Dashboard {
       this._refs.hdrStatus.textContent = hdrText;
       this._refs.hdrStatus.className = cls;
     }
+    if (this._refs.statusDot) {
+      this._refs.statusDot.className = kind ? `statusDot ${kind}` : 'statusDot';
+    }
   }
 
   // ------------------------------------------------------------------ speed limit helper
@@ -362,6 +489,20 @@ export class Dashboard {
   _wireControls() {
     const r = this._refs;
 
+    // Settings screen open / close
+    if (r.settingsBtn && r.settingsView && r.mainView) {
+      r.settingsBtn.addEventListener('click', () => {
+        r.mainView.hidden = true;
+        r.settingsView.hidden = false;
+      });
+    }
+    if (r.settingsCloseBtn && r.settingsView && r.mainView) {
+      r.settingsCloseBtn.addEventListener('click', () => {
+        r.settingsView.hidden = true;
+        r.mainView.hidden = false;
+      });
+    }
+
     // Info drawer toggle
     if (r.menuBtn && r.infoPanel) {
       r.menuBtn.addEventListener('click', () => {
@@ -382,10 +523,43 @@ export class Dashboard {
           if (this.demoMode && this.simulator) {
             this.simulator.setGear(g);
           }
+          this._setHGateGear(g);
           this._updateModeBadge();
           this._sendControl(controls.setRidingMode(g));
         });
       }
+    }
+
+    // MANUAL / AUTO gearbox pills
+    if (r.gearManualBtn) {
+      r.gearManualBtn.addEventListener('click', () => {
+        this.gearbox.setClosed();
+        if (this.simulator) this.simulator.setGearboxMode('Closed');
+        this._updateModeBadge();
+      });
+    }
+    if (r.gearAutoBtn) {
+      r.gearAutoBtn.addEventListener('click', () => {
+        this.gearbox.setOpen();
+        if (this.simulator) this.simulator.setGearboxMode('Open');
+        this._updateModeBadge();
+      });
+    }
+
+    // 1WD / 2WD drive pills (0x3B)
+    if (r.drive1wdBtn) {
+      r.drive1wdBtn.addEventListener('click', () => {
+        this.driveMode = 0;
+        this._updateDrivePills();
+        this._sendControl(controls.driveMode(0));
+      });
+    }
+    if (r.drive2wdBtn) {
+      r.drive2wdBtn.addEventListener('click', () => {
+        this.driveMode = 1;
+        this._updateDrivePills();
+        this._sendControl(controls.driveMode(1));
+      });
     }
 
     // Cruise toggle (0x38)
@@ -408,6 +582,7 @@ export class Dashboard {
     if (r.driveBtn) {
       r.driveBtn.addEventListener('click', () => {
         this.driveMode = this.driveMode === 0 ? 1 : 0;
+        this._updateDrivePills();
         this._sendControl(controls.driveMode(this.driveMode));
       });
     }
@@ -424,6 +599,7 @@ export class Dashboard {
     if (r.lightBtn) {
       r.lightBtn.addEventListener('click', () => {
         this.headlightOn = !this.headlightOn;
+        this._updateTopButtons();
         this._sendControl(controls.light(this.headlightOn));
       });
     }
@@ -454,6 +630,7 @@ export class Dashboard {
     if (r.lockBtn) {
       r.lockBtn.addEventListener('click', () => {
         this.locked = !this.locked;
+        this._updateTopButtons();
         this._sendControl(controls.lock(this.locked));
       });
     }
@@ -480,31 +657,10 @@ export class Dashboard {
     }
 
     if (r.connBtn) {
-      r.connBtn.addEventListener('click', async () => {
-        if (this.demoMode || !this.ble) return;
-        try {
-          if (!this.ble.connected) {
-            const device = await this.ble.scan();
-            await this.ble.connect(device);
-            this._startBleTelemetry();
-            // Handshake: 0x41 [0], 0x30 [1], and query 0x62 speed limit bounds
-            const initCmds = [...controls.hello(), controls.query(0x62)];
-            Promise.allSettled(
-              initCmds.map((c) => this.ble.write(c.cmd, c.type, c.payload)),
-            ).catch(() => {});
-          } else {
-            this._stopBleTelemetry();
-            await this.ble.disconnect();
-            this.connected = false;
-            this.gearbox.setConnectionState(false);
-            this.gearbox.setWakeLock(false);
-            this._setStatus('Offline', '');
-          }
-        } catch (err) {
-          this._setStatus('BLE error: ' + err.message, 'error');
-        }
-        this._updateModeUI();
-      });
+      r.connBtn.addEventListener('click', () => this._toggleConnection());
+    }
+    if (r.statusConnBtn) {
+      r.statusConnBtn.addEventListener('click', () => this._toggleConnection());
     }
 
     // Accelerate / brake buttons for demo mode
@@ -518,6 +674,32 @@ export class Dashboard {
       r.brakeBtn.addEventListener('pointerup', this._onBrake);
       r.brakeBtn.addEventListener('pointerleave', this._onBrake);
     }
+  }
+
+  async _toggleConnection() {
+    if (this.demoMode || !this.ble) return;
+    try {
+      if (!this.ble.connected) {
+        const device = await this.ble.scan();
+        await this.ble.connect(device);
+        this._startBleTelemetry();
+        // Handshake: 0x41 [0], 0x30 [1], and query 0x62 speed limit bounds
+        const initCmds = [...controls.hello(), controls.query(0x62)];
+        Promise.allSettled(
+          initCmds.map((c) => this.ble.write(c.cmd, c.type, c.payload)),
+        ).catch(() => {});
+      } else {
+        this._stopBleTelemetry();
+        await this.ble.disconnect();
+        this.connected = false;
+        this.gearbox.setConnectionState(false);
+        this.gearbox.setWakeLock(false);
+        this._setStatus('Offline', '');
+      }
+    } catch (err) {
+      this._setStatus('BLE error: ' + err.message, 'error');
+    }
+    this._updateModeUI();
   }
 
   _onAccel(ev) {
