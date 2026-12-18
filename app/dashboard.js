@@ -1,9 +1,6 @@
 // DOM dashboard & controls wiring (R11, R12, R13).
 // Renders parsed telemetry to the DOM and wires UI controls to BLE (connected
 // mode) or Simulator (demo mode). All BLE opcodes per controls.js / spec R6/R12.
-//
-// Daytime coupled brake-flash: pulses 0x33 ch0 on brake while headlight OFF,
-// restores OFF on brake release. Suppressed while headlight manually ON.
 
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -36,10 +33,8 @@ export class Dashboard {
     this.unit = 0;
     this.speedLimit = 20;
     this.speedLimitBounds = { min: 6, max: 20 };
-    this.brakeFlashEnabled = false;
 
     this.gearbox = new Gearbox({ mode: 'Open' });
-    this.brakeFlash = new controls.BrakeFlash();
 
     this._unsubBle = null;
     this._unsubConn = null;
@@ -175,23 +170,7 @@ export class Dashboard {
     this.unit = telemetry.unit;
     this.speedLimit = telemetry.speedLimit;
 
-    // Do not overwrite manual headlight state while brake-flash is actively pulsing ch0
-    if (!this.brakeFlash.flashing) {
-      this.headlightOn = (telemetry.lights & 0x18) !== 0;
-      this.brakeFlash.setHeadlight(this.headlightOn);
-    }
-
-    // Daytime coupled brake-flash: pulses ch0 on brake while headlight OFF
-    if (this.brakeFlashEnabled) {
-      const flashFrame = this.brakeFlash.update(telemetry.brake);
-      if (flashFrame) {
-        if (this.demoMode && this.simulator) {
-          this.simulator.setLights(flashFrame.payload[1] > 0);
-        } else if (this.ble && this.ble.connected) {
-          this.ble.write(flashFrame.cmd, flashFrame.type, flashFrame.payload).catch(() => {});
-        }
-      }
-    }
+    this.headlightOn = (telemetry.lights & 0x18) !== 0;
 
     // Open-mode Gearbox in active BLE connection (requires BLE + Wake Lock)
     if (!this.demoMode && this.ble && this.ble.connected) {
@@ -315,7 +294,7 @@ export class Dashboard {
       'hdrStatus', 'appStatus', 'status', 'demoPad', 'menuBtn', 'infoPanel',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn', 'unitBtn',
-      'limitBtn', 'lockBtn', 'gearboxBtn', 'brakeFlashBtn',
+      'limitBtn', 'lockBtn', 'gearboxBtn',
       'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn',
     ];
     for (const id of ids) {
@@ -445,7 +424,6 @@ export class Dashboard {
     if (r.lightBtn) {
       r.lightBtn.addEventListener('click', () => {
         this.headlightOn = !this.headlightOn;
-        this.brakeFlash.setHeadlight(this.headlightOn);
         this._sendControl(controls.light(this.headlightOn));
       });
     }
@@ -491,26 +469,6 @@ export class Dashboard {
           if (this.simulator) this.simulator.setGearboxMode('Open');
         }
         this._updateModeBadge();
-      });
-    }
-
-    // Daytime coupled brake-flash toggle (R12)
-    if (r.brakeFlashBtn) {
-      r.brakeFlashBtn.addEventListener('click', () => {
-        this.brakeFlashEnabled = !this.brakeFlashEnabled;
-        if (!this.brakeFlashEnabled && this.brakeFlash.flashing) {
-          this.brakeFlash.flashing = false;
-          if (!this.headlightOn) {
-            this._sendControl(controls.light(false));
-          }
-        }
-        r.brakeFlashBtn.textContent = `Daytime Brake Flash (headlight-coupled): ${this.brakeFlashEnabled ? 'ON' : 'OFF'}`;
-        if (typeof r.brakeFlashBtn.setAttribute === 'function') {
-          r.brakeFlashBtn.setAttribute('aria-pressed', String(this.brakeFlashEnabled));
-        }
-        if (r.brakeFlashBtn.classList) {
-          r.brakeFlashBtn.classList.toggle('active', this.brakeFlashEnabled);
-        }
       });
     }
 
@@ -593,7 +551,6 @@ export class Dashboard {
       } else if (ctl.cmd === controls.OP.LIGHT) {
         this.simulator.setLights(ctl.payload[1] > 0);
         this.headlightOn = ctl.payload[1] > 0;
-        this.brakeFlash.setHeadlight(this.headlightOn);
       } else if (ctl.cmd === controls.OP.LOCK) {
         this.simulator.setLocked(ctl.payload[0] === 0x02);
         this.locked = ctl.payload[0] === 0x02;

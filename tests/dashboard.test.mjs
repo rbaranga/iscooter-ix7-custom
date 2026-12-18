@@ -109,7 +109,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   for (const id of [
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn',
-    'unitBtn', 'limitBtn', 'lockBtn', 'gearboxBtn', 'brakeFlashBtn',
+    'unitBtn', 'limitBtn', 'lockBtn', 'gearboxBtn',
     'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn', 'menuBtn', 'infoPanel',
     'hdrStatus', 'appStatus', 'versions', 'speed', 'speedUnit', 'motorTemp',
   ]) {
@@ -219,54 +219,6 @@ test('Dashboard blocks 0x36 speedLimit while moving and bounds to 0x62 min/max',
   assert.ok(w36);
   assert.equal(w36[3], 0x02);
   assert.equal(w36[5], 15);
-  await ble.disconnect();
-});
-
-test('Dashboard daytime coupled brake-flash pulses 0x33 on brake, restores OFF on release, suppresses when headlight ON', async () => {
-  const { map, doc } = makeMockDomFromHtml();
-  const { transport, writes, notify } = makeBleTransport();
-  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
-  const dash = new Dashboard({ ble, el: doc });
-  dash.init();
-  await map.get('connBtn').dispatch('click');
-  await tick();
-
-  // Enable daytime brake flash toggle
-  await map.get('brakeFlashBtn').dispatch('click');
-  assert.equal(dash.brakeFlashEnabled, true);
-
-  const mk20 = (lights, brake) => buildFrame(0x20, 0x03, new Uint8Array([
-    lights, brake ? 0x08 : 0x00, 0, 95, 0, 0, 0, 20, 0, 0, 0, 0x80, 0x21, 0x20, 0x20, 3, 3, 13,
-  ]));
-
-  // Pull brake while headlight OFF -> sends 0x33 ON
-  notify(mk20(0x00, true));
-  await tick();
-  let lightWrites = writes.filter((w) => w[2] === 0x33);
-  assert.equal(lightWrites.length, 1);
-  assert.equal(lightWrites[0][6], 250);
-
-  // Telemetry reports lights=0x18 while brake still held -> must NOT clobber manual headlight state
-  notify(mk20(0x18, true));
-  await tick();
-  assert.equal(dash.headlightOn, false);
-
-  // Release brake -> sends 0x33 OFF
-  notify(mk20(0x18, false));
-  await tick();
-  lightWrites = writes.filter((w) => w[2] === 0x33);
-  assert.equal(lightWrites.length, 2);
-  assert.equal(lightWrites[1][6], 0);
-
-  // Manually turn headlight ON -> brake flash suppressed
-  await map.get('lightBtn').dispatch('click');
-  await tick();
-  assert.equal(dash.headlightOn, true);
-  const countBefore = writes.filter((w) => w[2] === 0x33).length;
-  notify(mk20(0x18, true));
-  await tick();
-  assert.equal(writes.filter((w) => w[2] === 0x33).length, countBefore);
-
   await ble.disconnect();
 });
 

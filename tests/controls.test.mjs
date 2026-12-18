@@ -90,21 +90,3 @@ test('0x39 zero-start is never produced by any builder', () => {
   }
   assert.equal(controls.OP.ZERO_START, 0x39);
 });
-
-test('BrakeFlash: pulses ch0 on brake while headlight OFF, suppressed when ON', () => {
-  const bf = new controls.BrakeFlash();
-  assert.deepStrictEqual(bf.update(true), controls.light(true));
-  assert.equal(bf.update(true), null);
-  assert.deepStrictEqual(bf.update(false), controls.light(false));
-  assert.equal(bf.update(false), null);
-
-  const bf2 = new controls.BrakeFlash();
-  bf2.setHeadlight(true);
-  assert.equal(bf2.update(true), null);
-  assert.equal(bf2.update(false), null);
-
-  const bf3 = new controls.BrakeFlash();
-  assert.deepStrictEqual(bf3.update(true), controls.light(true));
-  bf3.setHeadlight(true);
-  assert.equal(bf3.update(false), null);
-});

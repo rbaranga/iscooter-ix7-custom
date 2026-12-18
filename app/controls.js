@@ -95,30 +95,3 @@ export function query(opcode = 0x61, target = 1) {
   }
   throw new Error(`unsupported query opcode: 0x${Number(opcode).toString(16)}`);
 }
-
-// Daytime brake-flash: pulses ch0 ON when braking while the headlight is OFF,
-// restores OFF on release. Suppressed while the headlight is manually ON.
-export class BrakeFlash {
-  constructor() {
-    this.flashing = false;
-    this.headlightOn = false;
-  }
-
-  setHeadlight(on) {
-    this.headlightOn = on;
-    if (on) this.flashing = false;
-  }
-
-  update(braking) {
-    if (this.headlightOn) return null; // suppressed when headlight manually ON
-    if (braking && !this.flashing) {
-      this.flashing = true;
-      return light(true);
-    }
-    if (!braking && this.flashing) {
-      this.flashing = false;
-      return light(false);
-    }
-    return null;
-  }
-}

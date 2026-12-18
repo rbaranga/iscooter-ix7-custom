@@ -24,7 +24,6 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 | Lights, lock, cruise, e-brake | Yes (simulated) | Yes (BLE write) |
 | Riding mode / 2WD / unit / speed limit | Yes (simulated) | Yes (BLE write) |
 | Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock) |
-| Daytime brake-flash | Yes (simulated) | Yes (BLE write) |
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
 

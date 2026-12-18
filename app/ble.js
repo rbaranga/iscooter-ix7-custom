@@ -20,6 +20,8 @@ const HEARTBEAT_MS = 1000;
 const CONFIRM_TIMEOUT_MS = 2000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+const CONNECT_ATTEMPTS = 3;
+const CONNECT_RETRY_MS = 200;
 export const SERVICE_UUID = 0xff60;
 export const NOTIFY_UUID = 0xff61;
 export const WRITE_UUID = 0xff62;
@@ -53,19 +55,25 @@ export class Ble {
     reconnectBaseMs = RECONNECT_BASE_MS,
     confirmTimeoutMs = CONFIRM_TIMEOUT_MS,
     heartbeatMs = HEARTBEAT_MS,
+    connectAttempts = CONNECT_ATTEMPTS,
+    connectRetryMs = CONNECT_RETRY_MS,
   } = {}) {
     this.transport = transport || null;
     this.reconnectBaseMs = reconnectBaseMs;
     this.reconnectDelay = reconnectBaseMs;
     this.confirmTimeoutMs = confirmTimeoutMs;
     this.heartbeatMs = heartbeatMs;
+    this.connectAttempts = connectAttempts;
+    this.connectRetryMs = connectRetryMs;
 
     this.device = null;
     this.server = null;
     this.writeChar = null;
     this.notifyChar = null;
     this.connected = false;
+    this.connecting = false;
     this.intentionalDisconnect = false;
+    this._linkLostDuringConnect = false;
 
     this.queue = [];
     this.pending = []; // write confirmations awaiting ACK
@@ -109,26 +117,43 @@ export class Ble {
     if (this.device && this._boundDisconnected && typeof this.device.removeEventListener === 'function') {
       try { this.device.removeEventListener('gattserverdisconnected', this._boundDisconnected); } catch { /* ignore */ }
     }
+    this._boundFrame = null;
+    this._boundDisconnected = null;
   }
 
-  async connect(device) {
-    if (!device) {
-      throw new Error('no BLE device');
-    }
+  async _cleanupPartial(device = this.device) {
+    this.connected = false;
+    this._stopHeartbeat();
     this._detachListeners();
-    if (this._boundDisconnected && typeof device.removeEventListener === 'function') {
-      try { device.removeEventListener('gattserverdisconnected', this._boundDisconnected); } catch { /* ignore */ }
+    if (this.server && typeof this.server.disconnect === 'function') {
+      try { await this.server.disconnect(); } catch { /* ignore */ }
+    }
+    if (device && device.gatt && device.gatt !== this.server && typeof device.gatt.disconnect === 'function') {
+      try { device.gatt.disconnect(); } catch { /* ignore */ }
+    } else if (this.transport && typeof this.transport.disconnect === 'function' && (!this.server || typeof this.server.disconnect !== 'function')) {
+      try { await this.transport.disconnect(); } catch { /* ignore */ }
+    }
+    this.server = null;
+    this.writeChar = null;
+    this.notifyChar = null;
+  }
+
+  async _connectOnce(device) {
+    const useTransport = this.transport && typeof this.transport.connect === 'function';
+    const useGatt = !useTransport && device.gatt && typeof device.gatt.connect === 'function';
+    if (!useTransport && !useGatt) {
+      throw new Error('no BLE transport');
     }
 
-    this.device = device;
-    this.intentionalDisconnect = false;
-
-    if (this.transport && typeof this.transport.connect === 'function') {
-      this.server = await this.transport.connect(device);
-    } else if (device.gatt && typeof device.gatt.connect === 'function') {
-      this.server = await device.gatt.connect();
-    } else {
-      throw new Error('no BLE transport');
+    // Stale-connection guard: disconnect pre-existing GATT link before reconnecting
+    if (device.gatt && device.gatt.connected === true) {
+      if (typeof device.gatt.disconnect === 'function') {
+        try { await device.gatt.disconnect(); } catch { /* ignore */ }
+      }
+      await new Promise((res) => setTimeout(res, 0));
+      if (this.intentionalDisconnect) {
+        throw new Error('disconnected');
+      }
     }
 
     if (typeof device.addEventListener === 'function') {
@@ -136,26 +161,102 @@ export class Ble {
       device.addEventListener('gattserverdisconnected', this._boundDisconnected);
     }
 
+    this.server = useTransport
+      ? await this.transport.connect(device)
+      : await device.gatt.connect();
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      throw new Error('GATT server disconnected during connect');
+    }
+
     const service = await this.server.getPrimaryService(SERVICE_UUID);
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      throw new Error('GATT server disconnected during connect');
+    }
 
     this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      throw new Error('GATT server disconnected during connect');
+    }
+
     this._boundFrame = (ev) => this._onFrame(ev && ev.target ? ev.target.value : ev);
     this.notifyChar.addEventListener('characteristicvaluechanged', this._boundFrame);
     await this.notifyChar.startNotifications();
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      throw new Error('GATT server disconnected during connect');
+    }
 
     try {
       this.writeChar = await service.getCharacteristic(WRITE_UUID);
     } catch (err) {
+      if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+        throw new Error('GATT server disconnected during connect');
+      }
       this.writeChar = await service.getCharacteristic(WRITE_MIRROR_UUID); // mirror accepted
+    }
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      throw new Error('GATT server disconnected during connect');
+    }
+
+    await wakeLock.acquire();
+    if (this._linkLostDuringConnect || this.intentionalDisconnect) {
+      await wakeLock.release();
+      throw new Error('GATT server disconnected during connect');
     }
 
     this.connected = true;
     this.reconnectDelay = this.reconnectBaseMs;
-    await wakeLock.acquire();
     this._startHeartbeat();
     this._processQueue();
     this._notifyConnection(true, 'connected');
-    return this;
+  }
+
+  async connect(device) {
+    if (!device) {
+      throw new Error('no BLE device');
+    }
+    const hasTransport = this.transport && typeof this.transport.connect === 'function';
+    const hasGatt = device.gatt && typeof device.gatt.connect === 'function';
+    if (!hasTransport && !hasGatt) {
+      throw new Error('no BLE transport');
+    }
+
+    this._stopReconnect();
+    this._detachListeners();
+    if (this._boundDisconnected && typeof device.removeEventListener === 'function') {
+      try { device.removeEventListener('gattserverdisconnected', this._boundDisconnected); } catch { /* ignore */ }
+    }
+
+    this.device = device;
+    this.intentionalDisconnect = false;
+    this.connecting = true;
+
+    const maxAttempts = Math.max(1, this.connectAttempts);
+    let lastError;
+
+    try {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        this._linkLostDuringConnect = false;
+        try {
+          await this._connectOnce(device);
+          return this;
+        } catch (err) {
+          lastError = err;
+          await this._cleanupPartial(device);
+          if (this.intentionalDisconnect || attempt >= maxAttempts) {
+            throw err;
+          }
+          if (this.connectRetryMs > 0) {
+            await new Promise((res) => setTimeout(res, this.connectRetryMs));
+          }
+          if (this.intentionalDisconnect) {
+            throw err;
+          }
+        }
+      }
+      throw lastError;
+    } finally {
+      this.connecting = false;
+    }
   }
 
   async disconnect() {
@@ -182,17 +283,26 @@ export class Ble {
 
   // Called by gattserverdisconnected or transport when the link is lost (auto-reconnect).
   onLinkLost() {
-    if (!this.connected) return;
+    if (!this.connected && !this.connecting) return;
+    const wasConnected = this.connected;
+    if (this.connecting) {
+      this._linkLostDuringConnect = true;
+    }
     this.connected = false;
     this._stopHeartbeat();
     this._detachListeners();
+    this.server = null;
+    this.writeChar = null;
+    this.notifyChar = null;
     wakeLock.release();
     this._failPending('link lost');
     this.queue = [];
     this._writing = false;
-    this._notifyConnection(false, 'link lost');
-    if (!this.intentionalDisconnect) {
-      this._scheduleReconnect();
+    if (wasConnected) {
+      this._notifyConnection(false, 'link lost');
+      if (!this.intentionalDisconnect) {
+        this._scheduleReconnect();
+      }
     }
   }
 
@@ -223,6 +333,7 @@ export class Ble {
   receive(data) { this._onFrame(data); }
 
   _onFrame(data) {
+    if (!this.connected) return;
     const b = data instanceof DataView
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       : new Uint8Array(data);
@@ -264,7 +375,15 @@ export class Ble {
     if (typeof this.writeChar.writeValueWithoutResponse === 'function') {
       await this.writeChar.writeValueWithoutResponse(data);
     } else {
-      await this.writeChar.writeValue(data, { writeType: 'write-without-response' });
+      try {
+        await this.writeChar.writeValue(data, { writeType: 'write-without-response' });
+      } catch (err) {
+        if (err instanceof TypeError || (err && err.name === 'TypeError')) {
+          await this.writeChar.writeValue(data);
+        } else {
+          throw err;
+        }
+      }
     }
   }
 
