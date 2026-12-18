@@ -148,7 +148,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px 16px;
+  padding: 8px 8px 16px;
 }
 
 .cockpitGrid {
@@ -156,7 +156,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px 2px 2px;
+  padding: 0 0 2px;
 }
 
 .cockpitGrid::before {
@@ -182,11 +182,12 @@ body {
 
 .gaugeStage {
   position: relative;
+  padding: 0 0 48px; /* room for the bottom corner buttons, below the arc end points */
 }
 
 .topBar {
   position: absolute;
-  top: 2px;
+  top: 0;
   left: 0;
   right: 0;
   z-index: 3;
@@ -198,7 +199,7 @@ body {
 
 .bottomGaugeBar {
   position: absolute;
-  bottom: 2px;
+  bottom: 0;
   left: 0;
   right: 0;
   z-index: 3;
@@ -211,8 +212,8 @@ body {
 
 .circleBtn {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 1px solid rgba(110, 195, 220, 0.35);
   background: radial-gradient(circle at 35% 30%, rgba(28, 46, 58, 0.9), rgba(9, 16, 22, 0.95));
@@ -270,12 +271,6 @@ body {
   box-shadow: 0 0 18px rgba(255, 77, 77, 0.45), inset 0 0 12px rgba(255, 77, 77, 0.18);
 }
 
-.ebrakeBtn.braking {
-  border-color: var(--danger);
-  color: #ff6b6b;
-  box-shadow: 0 0 20px rgba(255, 77, 77, 0.65), inset 0 0 14px rgba(255, 77, 77, 0.25);
-}
-
 .ebrakeBadge {
   position: absolute;
   bottom: -2px;
@@ -309,11 +304,6 @@ body {
   color: #ff4d4d;
 }
 
-.ebrakeBtn.braking .ebrakeBadge {
-  border-color: var(--danger);
-  color: #ff6b6b;
-}
-
 /* Speedometer SVG Arc Gauge */
 
 .gaugeWrap {
@@ -326,9 +316,10 @@ body {
 
 .gaugeSvg {
   width: 100%;
-  max-width: 340px;
+  max-width: min(100%, 520px);
   height: auto;
   display: block;
+  overflow: visible;
 }
 
 .gaugeTrack {
@@ -378,7 +369,7 @@ body {
 }
 
 .speedVal {
-  font-size: 54px;
+  font-size: clamp(44px, 15vw, 82px);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -1px;
@@ -392,19 +383,19 @@ body {
   justify-content: center;
   gap: 8px;
   margin-top: 4px;
-  height: 18px;
+  height: clamp(18px, 5vw, 28px);
 }
 
 .speedUnit {
-  font-size: 15px;
+  font-size: clamp(13px, 4.2vw, 23px);
   font-weight: 500;
   color: #a5bac6;
   line-height: 1;
 }
 
 .tempIconSlot {
-  width: 18px;
-  height: 18px;
+  width: clamp(18px, 5vw, 28px);
+  height: clamp(18px, 5vw, 28px);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -424,9 +415,9 @@ body {
 }
 
 .subSpeedTrack {
-  width: 96px;
-  height: 7px;
-  margin-top: 10px;
+  width: clamp(80px, 26.7vw, 148px);
+  height: clamp(7px, 2vw, 11px);
+  margin-top: clamp(10px, 2.8vw, 16px);
   border-radius: 999px;
   background: rgba(20, 35, 45, 0.92);
   border: 1px solid rgba(90, 175, 200, 0.28);
@@ -476,37 +467,78 @@ body {
   }
 }
 
-/* Subtle Energy Flow Channel */
+/* Energy Flow Channel (between the bottom corner buttons, down to the battery capsule) */
 
-.energyFlow {
-  height: 14px;
-  width: 24px;
-  margin: -2px auto;
+.flowRow {
+  --flowH: 82px; /* 44px row + 38px down to the capsule top edge */
+  height: 44px;
+  margin: -52px 52px 0; /* sits in the gauge stage bottom padding, between the corner buttons */
+  display: flex;
+  align-items: center;
+  justify-content: center;
   position: relative;
-  overflow: hidden;
   pointer-events: none;
 }
 
+.energyFlow {
+  position: absolute;
+  top: 0;
+  bottom: -38px;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.brakeStopSign {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.6));
+}
+
+.brakeStopSign[hidden] { display: none; }
+
 .flowDot {
   position: absolute;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
-  border-radius: 50%;
+  top: 0;
+  left: var(--x, 50%);
+  margin-left: -7px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 14px;
+  height: 14px;
+  white-space: nowrap;
   opacity: 0;
 }
 
+.flowDot sup {
+  font-size: 8px;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.flowDot:nth-child(1) { --x: 6%;  animation-delay: 0s; }
+.flowDot:nth-child(2) { --x: 19%; animation-delay: 0.9s; }
+.flowDot:nth-child(3) { --x: 32%; animation-delay: 0.4s; }
+.flowDot:nth-child(4) { --x: 68%; animation-delay: 1.3s; }
+.flowDot:nth-child(5) { --x: 81%; animation-delay: 0.2s; }
+.flowDot:nth-child(6) { --x: 94%; animation-delay: 1.0s; }
+.flowDot:nth-child(7) { --x: 25%; animation-delay: 1.6s; }
+.flowDot:nth-child(8) { --x: 75%; animation-delay: 0.7s; }
+
 .energyFlow[data-flow="consume"] .flowDot {
-  background: var(--cyan);
-  box-shadow: 0 0 6px var(--cyan);
-  animation: flowUp 1.5s linear infinite;
+  color: var(--cyan);
+  text-shadow: 0 0 6px var(--cyan), 0 0 12px rgba(0, 229, 255, 0.5);
+  animation: flowUp 2.2s linear infinite;
 }
 
 .energyFlow[data-flow="regen"] .flowDot {
-  background: #00f59b;
-  box-shadow: 0 0 6px #00f59b;
-  animation: flowDown 1.5s linear infinite;
+  color: #00f59b;
+  text-shadow: 0 0 6px #00f59b, 0 0 12px rgba(0, 245, 155, 0.5);
+  animation: flowDown 2.2s linear infinite;
 }
 
 .energyFlow[data-flow="idle"] .flowDot {
@@ -515,39 +547,38 @@ body {
 }
 
 .energyFlow .flowDot:nth-child(1) { animation-delay: 0s; }
-.energyFlow .flowDot:nth-child(2) { animation-delay: 0.5s; }
-.energyFlow .flowDot:nth-child(3) { animation-delay: 1.0s; }
+.energyFlow .flowDot:nth-child(2) { animation-delay: 0.9s; }
+.energyFlow .flowDot:nth-child(3) { animation-delay: 0.4s; }
+.energyFlow .flowDot:nth-child(4) { animation-delay: 1.3s; }
+.energyFlow .flowDot:nth-child(5) { animation-delay: 0.2s; }
+.energyFlow .flowDot:nth-child(6) { animation-delay: 1.0s; }
+.energyFlow .flowDot:nth-child(7) { animation-delay: 1.6s; }
+.energyFlow .flowDot:nth-child(8) { animation-delay: 0.7s; }
 
+/* consume: battery (bottom of channel) -> speedometer (top of channel) */
 @keyframes flowUp {
   0% {
-    transform: translateY(14px);
+    transform: translateY(calc(var(--flowH) - 14px));
     opacity: 0;
   }
-  25% {
-    opacity: 0.45;
-  }
-  75% {
-    opacity: 0.45;
-  }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.9; }
   100% {
-    transform: translateY(-4px);
+    transform: translateY(0);
     opacity: 0;
   }
 }
 
+/* regen: speedometer (top of channel) -> battery (bottom of channel) */
 @keyframes flowDown {
   0% {
-    transform: translateY(-4px);
+    transform: translateY(0);
     opacity: 0;
   }
-  25% {
-    opacity: 0.5;
-  }
-  75% {
-    opacity: 0.5;
-  }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.9; }
   100% {
-    transform: translateY(14px);
+    transform: translateY(calc(var(--flowH) - 14px));
     opacity: 0;
   }
 }
@@ -624,6 +655,7 @@ body {
 
 .batteryPct {
   min-width: 56px;
+  line-height: 24px;
   text-align: center;
   font-size: 20px;
   font-weight: 700;
@@ -952,8 +984,8 @@ body {
 }
 
 .shell.mode-2wd .energyFlow[data-flow="consume"] .flowDot {
-  background: #ff6b6b;
-  box-shadow: 0 0 6px #ff6b6b;
+  color: #ff6b6b;
+  text-shadow: 0 0 6px #ff6b6b, 0 0 12px rgba(255, 77, 77, 0.5);
 }
 
 /* ---------------- Settings Screen ---------------- */
@@ -999,6 +1031,11 @@ body {
   align-items: center;
   gap: 4px;
   cursor: pointer;
+}
+
+.settingsBarSpacer {
+  display: inline-block;
+  min-width: 48px;
 }
 
 .iconBtn {
@@ -1129,7 +1166,66 @@ footer.bar {
 }
 
 @media (max-width: 360px) {
-  .gaugeSvg { width: 90%; }
-  .speedVal { font-size: 46px; }
   .metricVal { font-size: 17px; }
+}
+
+/* Settings: unit button + speed limit slider */
+
+.controlRow { margin: 0 0 12px; }
+
+.limitControl { display: flex; flex-direction: column; gap: 4px; }
+
+.limitHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.limitVal { color: var(--cyan); font-variant-numeric: tabular-nums; }
+
+.limitSlider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.limitSlider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #172d35;
+  border: 1px solid rgba(90, 175, 200, 0.28);
+}
+
+.limitSlider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #172d35;
+  border: 1px solid rgba(90, 175, 200, 0.28);
+}
+
+.limitSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 50%;
+  border: 2px solid #0d1720;
+  background: var(--mint);
+  box-shadow: 0 0 10px rgba(0, 245, 155, 0.55);
+}
+
+.limitSlider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #0d1720;
+  background: var(--mint);
+  box-shadow: 0 0 10px rgba(0, 245, 155, 0.55);
 }

@@ -58,7 +58,6 @@ function makeMockDomFromHtml() {
   for (const id of ids) map.set(id, makeElement(id));
   const shell = makeElement('shell');
   shell.className = 'shell';
-  map.get('infoPanel').hidden = true;
   map.get('mainView').hidden = true;
   map.get('settingsView').hidden = true;
   return {
@@ -121,9 +120,9 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow',
     'batterySegments', 'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall',
     'mode0', 'mode1', 'mode2', 'mode3',
-    'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'driveBtn',
-    'unitBtn', 'limitBtn', 'lockBtn', 'gearboxBtn',
-    'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn', 'menuBtn', 'infoPanel',
+    'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'brakeStopSign',
+    'unitBtn', 'limitSlider', 'limitSliderVal', 'lockBtn',
+    'accelBtn', 'brakeBtn', 'infoPanel',
     'hdrStatus', 'appStatus', 'versions', 'speed', 'speedUnit', 'motorTemp',
   ]) {
     assert.ok(dash._refs[id], `missing cached ref #${id}`);
@@ -131,9 +130,13 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   assert.equal(map.get('connectView').hidden, false);
   assert.equal(map.get('mainView').hidden, true);
   assert.equal(map.get('settingsView').hidden, true);
-  assert.ok(map.get('infoPanel').hidden === true);
-  map.get('menuBtn').dispatch('click');
   assert.equal(map.get('infoPanel').hidden, false);
+  assert.equal(map.get('versions').hidden, false);
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  for (const gone of ['connBtn', 'demoBtn', 'gearboxBtn', 'driveBtn', 'menuBtn', 'limitBtn']) {
+    assert.equal(html.includes(`id="${gone}"`), false, `#${gone} must be removed`);
+  }
+  assert.match(html, /<section id="infoPanel" class="card infoCard">/);
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -145,7 +148,7 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
   const dash = new Dashboard({ ble, el: doc });
   dash.init();
 
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
   assert.equal(ble.connected, true);
   assert.equal(listenerCount(), 1);
@@ -197,7 +200,7 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
   assert.equal(map.get('modeBadge').textContent, 'Closed (BLE)');
 
   // Disconnect cleans up telemetry subscription
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   assert.equal(ble.connected, false);
   assert.equal(dash._unsubBle, null);
   wakeLock.active = false;
@@ -209,7 +212,7 @@ test('Dashboard blocks 0x36 speedLimit while moving and bounds to 0x62 min/max',
   const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
   const dash = new Dashboard({ ble, el: doc, promptFn: () => '15' });
   dash.init();
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
 
   // Speed > 0 blocks 0x36
@@ -244,7 +247,7 @@ test('Dashboard Demo mode wires Accel/Brake to Simulator with zero BLE calls', a
   const dash = new Dashboard({ simulator: sim, el: doc });
   dash.init();
 
-  await map.get('demoBtn').dispatch('click');
+  await map.get('initDemoBtn').dispatch('click');
   assert.equal(dash.demoMode, true);
   assert.equal(map.get('demoPad').style.display, 'flex');
 
@@ -258,7 +261,7 @@ test('Dashboard Demo mode wires Accel/Brake to Simulator with zero BLE calls', a
   await map.get('brakeBtn').dispatch('pointerdown');
   assert.equal(sim.braking, true);
 
-  await map.get('demoBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   assert.equal(dash.demoMode, false);
   assert.equal(map.get('demoPad').style.display, 'none');
   sim.stop();
@@ -293,7 +296,7 @@ test('Dashboard Settings view open/close returns to #mainView when active or #co
   // Open settings, exit Demo mode while inside settings, then close -> returns to #connectView
   await map.get('settingsBtn').dispatch('click');
   assert.equal(map.get('settingsView').hidden, false);
-  await map.get('demoBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   assert.equal(dash.demoMode, false);
   assert.equal(map.get('settingsView').hidden, false);
   await map.get('settingsCloseBtn').dispatch('click');
@@ -426,7 +429,8 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
   assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
   assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
   assert.equal(shell.classList.contains('mode-2wd'), true);
-  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), true);
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
+  assert.equal(map.get('brakeStopSign').hidden, false);
 
   // Dynamic gauge ticks update when maxSpeed > 20
   dash.speedLimitBounds = { min: 6, max: 30 };
@@ -441,6 +445,7 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
   assert.equal(ble.connected, false);
   assert.equal(map.get('hdrStatus').textContent, 'Offline');
   assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
+  assert.equal(map.get('brakeStopSign').hidden, true);
 
   // #statusConnBtn gets flatExit class in demoMode and restores statusPill on exit
   dash.setDemoMode(true);
@@ -535,7 +540,7 @@ test('Dashboard motor temperature bar updates subSpeedFill and toggles #tempCold
   assert.equal(map.get('tempColdIcon').hidden, true);
   assert.equal(map.get('tempWarnIcon').hidden, true);
 
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
 
   // Send initial 0x20 frame without 0x21 telemetry -> both temp icons stay hidden
@@ -716,7 +721,7 @@ test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/bra
   const dash = new Dashboard({ ble, el: doc });
   dash.init();
 
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
 
   // p20[1]=0x08 (brake=true), p20[10]=0x40 (ebrake=2), p20[11]=0xc0 (zeroStart=true, cruise=true)
@@ -731,7 +736,8 @@ test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/bra
   assert.equal(map.get('cruiseBtn').classList.contains('active'), true);
   assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'true');
   assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
-  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), true);
+  assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
+  assert.equal(map.get('brakeStopSign').hidden, false);
   assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'true');
   assert.equal(map.get('ebrakeBadge').textContent, '2');
 
@@ -748,6 +754,7 @@ test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/bra
   assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
   assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
   assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
+  assert.equal(map.get('brakeStopSign').hidden, true);
   assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'false');
   assert.equal(map.get('ebrakeBadge').textContent, 'A');
 
@@ -822,12 +829,19 @@ test('Dashboard compact gaugeStage wraps corner bars and overlays speedometer wi
   assert.match(css, /\.bottomGaugeBar\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
   assert.match(css, /\.circleBtn\s*\{[^}]*pointer-events:\s*auto;/);
   assert.match(css, /\.gaugeWrap\s*\{[^}]*margin-top:\s*0;/);
-  assert.match(css, /\.gaugeSvg\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*340px;/);
+  assert.match(css, /\.gaugeSvg\s*\{[^}]*width:\s*100%;/);
+  assert.doesNotMatch(css.match(/\.gaugeSvg\s*\{[^}]*\}/)[0], /max-width:\s*340px/);
+  assert.equal(css.includes('.ebrakeBtn.braking'), false);
+  assert.ok(botIdx > 0 && stageHtml.slice(botIdx).includes('id="cruiseBtn"') && stageHtml.slice(botIdx).includes('id="ebrakeBtn"'), '#cruiseBtn/#ebrakeBtn stay in .bottomGaugeBar');
+  assert.match(css, /\.flowRow\s*\{[^}]*height:\s*44px;/);
 });
 
 test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline)', async () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
-  assert.match(html, /<\/div>\s*<div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">[\s\S]*?<span class="flowDot"><\/span>[\s\S]*?<\/div>\s*<!-- Segmented Battery Bar -->/);
+  assert.match(html, /<div class="flowRow">\s*<div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">[\s\S]*?<span id="brakeStopSign" class="brakeStopSign" hidden/);
+  const dots = html.match(/<span class="flowDot">e<sup>−<\/sup><\/span>/g) || [];
+  assert.ok(dots.length >= 6, 'flow particles must be electron glyphs e⁻ (>= 6)');
+  assert.equal((html.match(/class="flowDot"/g) || []).length, dots.length);
 
   const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
   assert.match(css, /\.energyFlow\[data-flow="consume"\] \.flowDot[\s\S]*animation:\s*flowUp/);
@@ -840,7 +854,7 @@ test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline
   const dash = new Dashboard({ ble, el: doc });
   dash.init();
 
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
 
   const p20 = new Uint8Array([
@@ -876,7 +890,7 @@ test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
 
   // Offline resets to idle
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 });
@@ -888,7 +902,7 @@ test('Dashboard dynamic gearbox, gearKmh, and gauge scaling with 0x62 [6, 40] an
   const dash = new Dashboard({ ble, el: doc });
   dash.init();
 
-  await map.get('connBtn').dispatch('click');
+  await map.get('statusConnBtn').dispatch('click');
   await tick();
   wakeLock.active = true;
 
@@ -935,4 +949,55 @@ test('Dashboard dynamic gearbox, gearKmh, and gauge scaling with 0x62 [6, 40] an
 
   wakeLock.active = false;
   await ble.disconnect();
+});
+
+test('Dashboard #limitSlider syncs bounds on 0x62, applies on change, blocks while moving', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, notify, writes } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+  await map.get('statusConnBtn').dispatch('click');
+  await tick();
+
+  notify(buildFrame(0x62, 0x04, new Uint8Array([8, 25])));
+  await tick();
+  const slider = map.get('limitSlider');
+  assert.equal(slider.min, '8');
+  assert.equal(slider.max, '25');
+  assert.equal(slider.value, String(dash.speedLimit));
+
+  const send20 = async (speedKmh, limit) => {
+    const raw = Math.round(speedKmh * 10);
+    notify(buildFrame(0x20, 0x03, new Uint8Array([
+      0x00, 0x00, 0x00, 90, raw & 0xff, 0, 0, limit, (raw >>> 8) & 0x03, 0, 0, 0x80,
+      0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+    ])));
+    await tick();
+  };
+
+  // At standstill: change applies and writes 0x36
+  await send20(0, 20);
+  slider.value = '15';
+  await slider.dispatch('change');
+  await tick();
+  assert.equal(dash.speedLimit, 15);
+  assert.ok(writes.find((w) => w[2] === 0x36 && w[5] === 15));
+
+  // Moving: change is rejected and slider resets to the current limit
+  await send20(5, 15);
+  slider.value = '10';
+  await slider.dispatch('change');
+  assert.equal(dash.speedLimit, 15);
+  assert.equal(slider.value, '15');
+  await ble.disconnect();
+});
+
+test('Dashboard Settings markup: stop sign in .flowRow, slider, only unit + limit controls', () => {
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  assert.match(html, /<div class="flowRow">[\s\S]*id="energyFlow"[\s\S]*id="brakeStopSign"/);
+  assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
+  assert.ok(html.includes('id="unitBtn"'));
+  const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
+  assert.ok(sw.includes("'ix7pro-de-v10'"));
 });

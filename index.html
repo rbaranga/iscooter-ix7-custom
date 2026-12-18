@@ -52,7 +52,7 @@
 
           <!-- Center Speedometer SVG Arc Gauge -->
           <section class="gaugeWrap" aria-label="Speedometer">
-            <svg class="gaugeSvg" viewBox="0 0 320 225" aria-hidden="true">
+            <svg class="gaugeSvg" viewBox="28 11 264 199" aria-hidden="true">
               <defs>
                 <linearGradient id="speedGrad" x1="0%" y1="100%" x2="100%" y2="0%">
                   <stop offset="0%" stop-color="#00e5ff"/>
@@ -195,10 +195,23 @@
           </div>
         </div>
 
-        <div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">
-          <span class="flowDot"></span>
-          <span class="flowDot"></span>
-          <span class="flowDot"></span>
+        <div class="flowRow">
+          <div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+            <span class="flowDot">e<sup>−</sup></span>
+          </div>
+          <span id="brakeStopSign" class="brakeStopSign" hidden aria-label="Brake active">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86" fill="#ff3b30" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>
+              <text x="12" y="14.2" text-anchor="middle" fill="#ffffff" font-size="6" font-weight="800" font-family="ui-sans-serif, system-ui, sans-serif">STOP</text>
+            </svg>
+          </span>
         </div>
 
         <!-- Segmented Battery Bar -->
@@ -333,32 +346,28 @@
           <span>Back</span>
         </button>
         <h1>Settings</h1>
-        <button id="menuBtn" class="iconBtn" type="button" aria-expanded="false">Info</button>
+        <span class="settingsBarSpacer" aria-hidden="true"></span>
       </header>
 
       <div class="wrap">
-        <section id="infoPanel" class="card infoCard" hidden>
+        <section id="infoPanel" class="card infoCard">
+          <div class="infoRow"><span>Status</span><span id="appStatus" class="status">Offline</span></div>
           <div class="infoRow"><span>Wake Lock</span><span id="wakeLockStatus">inactive</span></div>
           <div class="infoRow"><span>0x62 Limit Bounds</span><span id="limitBounds">6 - 20 km/h</span></div>
           <p class="infoText">DE ABE P668*00: 20 km/h limit applies on public roads.</p>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Connection &amp; Mode</h2>
-          <div class="row grid2">
-            <button id="connBtn" class="btn btnPrimary" type="button">Connect</button>
-            <button id="demoBtn" class="btn" type="button">Demo Mode</button>
-          </div>
-          <div id="appStatus" class="status">Offline</div>
-        </section>
-
-        <section class="card">
           <h2 class="secTitle">Scooter Controls</h2>
-          <div class="row grid2">
-            <button id="unitBtn" class="btn" type="button">Unit</button>
-            <button id="limitBtn" class="btn" type="button">Limit</button>
-            <button id="gearboxBtn" class="btn" type="button">Gearbox: Open</button>
-            <button id="driveBtn" class="btn" type="button">Drive</button>
+          <div class="controlRow">
+            <button id="unitBtn" class="btn" type="button">Speed Unit: km/h</button>
+          </div>
+          <div class="limitControl">
+            <div class="limitHeader">
+              <label for="limitSlider" class="limitLabel">Speed Limit</label>
+              <span id="limitSliderVal" class="limitVal">20 km/h</span>
+            </div>
+            <input id="limitSlider" class="limitSlider" type="range" min="6" max="20" step="1" value="20" aria-label="Speed limit">
           </div>
         </section>
 

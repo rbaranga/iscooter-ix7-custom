@@ -182,6 +182,7 @@ export class Dashboard {
       if (this._refs.limitBounds) {
         this._refs.limitBounds.textContent = `${min} - ${max} km/h`;
       }
+      this._syncLimitSlider(this.speedLimit);
     } else if (frame.type === 0x89) {
       this._setStatus('Wrong lock PIN (0x89)', 'error');
     }
@@ -327,6 +328,9 @@ export class Dashboard {
     if (r.drive) r.drive.textContent = t.twoWheelDrive ? '2WD' : '1WD';
     if (r.unitSel) r.unitSel.textContent = t.unit === 1 ? 'mph' : 'km/h';
     if (r.speedLimit) r.speedLimit.textContent = t.speedLimit + ' km/h';
+    if (r.unitBtn) r.unitBtn.textContent = `Speed Unit: ${t.unit === 1 ? 'mph' : 'km/h'}`;
+    this._syncLimitSlider(reportedMax);
+    if (r.brakeStopSign) r.brakeStopSign.hidden = !this.braking;
     if (r.zeroStart) r.zeroStart.textContent = t.zeroStart ? 'off (kick)' : 'on';
 
     // Versions + footer summary
@@ -336,6 +340,16 @@ export class Dashboard {
       r.versions.textContent = `proto ${fmtVer(t.protocol)} / meter ${fmtVer(t.meter)} / ctrl ${fmtVer(t.controller)} / ${countryLabel} / ${supplierLabel}`;
     }
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
+  }
+
+  _syncLimitSlider(effectiveLimit) {
+    const s = this._refs.limitSlider;
+    if (!s || this._limitDragging) return;
+    const { min, max } = this.speedLimitBounds;
+    s.min = String(min);
+    s.max = String(max);
+    s.value = String(effectiveLimit);
+    if (this._refs.limitSliderVal) this._refs.limitSliderVal.textContent = `${effectiveLimit} km/h`;
   }
 
   _updateModeBadge() {
@@ -354,7 +368,6 @@ export class Dashboard {
       }
     }
     if (r.modeBadge) r.modeBadge.textContent = badge;
-    if (r.gearboxBtn) r.gearboxBtn.textContent = `Gearbox: ${gbMode}`;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
 
     const isManual = gbMode === 'Closed';
@@ -475,7 +488,6 @@ export class Dashboard {
     const ebrakeLevel = Math.max(0, Math.min(3, Math.trunc(this.ebrakeLevel || 0)));
     if (r.ebrakeBtn) {
       r.ebrakeBtn.classList?.toggle('active', ebrakeLevel > 0);
-      r.ebrakeBtn.classList?.toggle('braking', !!isBraking);
       r.ebrakeBtn.setAttribute?.('aria-pressed', String(ebrakeLevel > 0));
       r.ebrakeBtn.setAttribute?.('data-ebrake', String(ebrakeLevel));
     }
@@ -538,18 +550,17 @@ export class Dashboard {
     const ids = [
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
-      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow', 'brakeStopSign',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'speedLimit', 'zeroStart', 'versions', 'wakeLockStatus', 'limitBounds',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
-      'demoPad', 'menuBtn', 'infoPanel',
+      'demoPad', 'infoPanel', 'limitSlider', 'limitSliderVal',
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
-      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'driveBtn', 'unitBtn',
-      'limitBtn', 'lockBtn', 'gearboxBtn',
-      'demoBtn', 'connBtn', 'accelBtn', 'brakeBtn',
+      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -572,6 +583,7 @@ export class Dashboard {
       if (r.tempColdIcon) r.tempColdIcon.hidden = true;
       if (r.tempWarnIcon) r.tempWarnIcon.hidden = true;
       if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', 'idle');
+      if (r.brakeStopSign) r.brakeStopSign.hidden = true;
       this._updateTopButtons(false);
     }
 
@@ -587,11 +599,6 @@ export class Dashboard {
       }
     }
 
-    if (r.demoBtn) r.demoBtn.textContent = this.demoMode ? 'Exit Demo' : 'Demo Mode';
-    if (r.connBtn) {
-      r.connBtn.disabled = this.demoMode;
-      r.connBtn.textContent = isBleConn ? 'Disconnect' : 'Connect';
-    }
     if (r.demoPad && r.demoPad.style) {
       r.demoPad.style.display = this.demoMode ? 'flex' : 'none';
     }
@@ -663,17 +670,6 @@ export class Dashboard {
         const isActive = this.demoMode || !!(this.ble && this.ble.connected);
         if (r.mainView) r.mainView.hidden = !isActive;
         if (r.connectView) r.connectView.hidden = isActive;
-      });
-    }
-
-    // Info drawer toggle
-    if (r.menuBtn && r.infoPanel) {
-      r.menuBtn.addEventListener('click', () => {
-        const nextHidden = !r.infoPanel.hidden;
-        r.infoPanel.hidden = nextHidden;
-        if (typeof r.menuBtn.setAttribute === 'function') {
-          r.menuBtn.setAttribute('aria-expanded', String(!nextHidden));
-        }
       });
     }
 
@@ -749,15 +745,6 @@ export class Dashboard {
       });
     }
 
-    // Drive mode 1WD/2WD (0x3B)
-    if (r.driveBtn) {
-      r.driveBtn.addEventListener('click', () => {
-        this.driveMode = this.driveMode === 0 ? 1 : 0;
-        this._updateDrivePills();
-        this._sendControl(controls.driveMode(this.driveMode));
-      });
-    }
-
     // Unit km/h/mph (0x3C)
     if (r.unitBtn) {
       r.unitBtn.addEventListener('click', () => {
@@ -776,24 +763,18 @@ export class Dashboard {
     }
 
     // Speed limit (0x36) — blocked while moving, bounded by 0x62 min/max
-    if (r.limitBtn) {
-      r.limitBtn.addEventListener('click', () => {
-        const currentSpeed = this.demoMode
-          ? (this.simulator ? this.simulator.speed : 0)
-          : (this._lastTelemetry ? this._lastTelemetry.speed : 0);
-        if (currentSpeed > 0) {
-          this._setStatus('Stop before changing speed limit', 'warn');
-          return;
+    if (r.limitSlider) {
+      r.limitSlider.addEventListener('input', () => {
+        this._limitDragging = true;
+        if (r.limitSliderVal) r.limitSliderVal.textContent = `${r.limitSlider.value} km/h`;
+      });
+      r.limitSlider.addEventListener('change', () => {
+        this._limitDragging = false;
+        const ok = this.applySpeedLimit(parseInt(r.limitSlider.value, 10));
+        if (ok === false) {
+          r.limitSlider.value = String(this.speedLimit);
+          if (r.limitSliderVal) r.limitSliderVal.textContent = `${this.speedLimit} km/h`;
         }
-        if (this.ble && this.ble.connected && !this.demoMode) {
-          const q = controls.query(0x62);
-          this.ble.write(q.cmd, q.type, q.payload).catch(() => {});
-        }
-        const { min, max } = this.speedLimitBounds;
-        if (!this._promptFn) return;
-        const v = this._promptFn(`Speed limit (km/h, ${min}-${max}):`, String(this.speedLimit || max));
-        if (v === null || v === undefined) return;
-        this.applySpeedLimit(parseInt(v, 10));
       });
     }
 
@@ -806,20 +787,6 @@ export class Dashboard {
       });
     }
 
-    // Open/Closed gearbox toggle
-    if (r.gearboxBtn) {
-      r.gearboxBtn.addEventListener('click', () => {
-        if (this.gearbox.mode === 'Open') {
-          this.gearbox.setClosed();
-          if (this.simulator) this.simulator.setGearboxMode('Closed');
-        } else {
-          this.gearbox.setOpen();
-          if (this.simulator) this.simulator.setGearboxMode('Open');
-        }
-        this._updateModeBadge();
-      });
-    }
-
     // Initial connect screen buttons
     if (r.initConnBtn) {
       r.initConnBtn.addEventListener('click', () => this._toggleConnection());
@@ -828,16 +795,6 @@ export class Dashboard {
       r.initDemoBtn.addEventListener('click', () => this.setDemoMode(true));
     }
 
-    // Demo / connect toggle
-    if (r.demoBtn) {
-      r.demoBtn.addEventListener('click', () => {
-        this.setDemoMode(!this.demoMode);
-      });
-    }
-
-    if (r.connBtn) {
-      r.connBtn.addEventListener('click', () => this._toggleConnection());
-    }
     if (r.statusConnBtn) {
       r.statusConnBtn.addEventListener('click', () => {
         if (this.demoMode) {
