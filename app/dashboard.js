@@ -450,7 +450,7 @@ export class Dashboard {
       r.ebrakeBtn.classList?.toggle('active', ebrakeLevel > 0);
       r.ebrakeBtn.classList?.toggle('braking', !!isBraking);
       r.ebrakeBtn.setAttribute?.('aria-pressed', String(ebrakeLevel > 0));
-      r.ebrakeBtn.setAttribute?.('data-level', String(ebrakeLevel));
+      r.ebrakeBtn.setAttribute?.('data-ebrake', String(ebrakeLevel));
     }
     if (r.ebrakeBadge) {
       r.ebrakeBadge.textContent = ebrakeLevel === 0 ? 'A' : String(ebrakeLevel);
@@ -702,6 +702,9 @@ export class Dashboard {
       r.cruiseBtn.addEventListener('click', () => {
         this.cruiseOn = !this.cruiseOn;
         this._updateTopButtons();
+        if (this.demoMode && this.simulator) {
+          this.simulator.setCruise(this.cruiseOn);
+        }
         this._sendControl(controls.cruise(this.cruiseOn));
       });
     }
@@ -710,6 +713,9 @@ export class Dashboard {
     if (r.ebrakeBtn) {
       r.ebrakeBtn.addEventListener('click', () => {
         this.ebrakeLevel = (this.ebrakeLevel + 1) % 4;
+        if (this.demoMode && this.simulator) {
+          this.simulator.setEbrake(this.ebrakeLevel);
+        }
         this._updateTopButtons();
         this._sendControl(controls.ebrake(this.ebrakeLevel));
       });

@@ -380,22 +380,29 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
   assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
 
   assert.equal(map.get('ebrakeBadge').textContent, 'A');
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '0');
   assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
   await map.get('ebrakeBtn').dispatch('click');
   await tick();
   assert.equal(dash.ebrakeLevel, 1);
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '1');
   assert.equal(map.get('ebrakeBadge').textContent, '1');
   assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
   assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), 'true');
   await map.get('ebrakeBtn').dispatch('click');
   await tick();
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '2');
   assert.equal(map.get('ebrakeBadge').textContent, '2');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
   await map.get('ebrakeBtn').dispatch('click');
   await tick();
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '3');
   assert.equal(map.get('ebrakeBadge').textContent, '3');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), true);
   await map.get('ebrakeBtn').dispatch('click');
   await tick();
   assert.equal(dash.ebrakeLevel, 0);
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '0');
   assert.equal(map.get('ebrakeBadge').textContent, 'A');
   assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
 
@@ -743,4 +750,75 @@ test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/bra
   assert.equal(map.get('ebrakeBadge').textContent, 'A');
 
   await ble.disconnect();
+});
+
+test('Dashboard Demo Mode #cruiseBtn toggle, #ebrakeBtn data-ebrake cycle, and flanking temp icons in .speedUnitRow', async () => {
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  assert.equal(html.includes('tempIconsRow'), false, 'separate .tempIconsRow must be removed');
+  const unitRowMatch = html.match(/<div class="speedUnitRow">([\s\S]*)<\/div>\s*<div class="subSpeedTrack"/);
+  assert.ok(unitRowMatch, '.speedUnitRow must precede .subSpeedTrack');
+  const coldIdx = unitRowMatch[1].indexOf('id="tempColdIcon"');
+  const unitIdx = unitRowMatch[1].indexOf('id="speedUnit"');
+  const warnIdx = unitRowMatch[1].indexOf('id="tempWarnIcon"');
+  assert.ok(coldIdx >= 0 && unitIdx > coldIdx && warnIdx > unitIdx, '#tempColdIcon left and #tempWarnIcon right of #speedUnit');
+
+  const { map, doc } = makeMockDomFromHtml();
+  const sim = new Simulator();
+  const dash = new Dashboard({ simulator: sim, el: doc });
+  dash.init();
+
+  dash.setDemoMode(true);
+
+  // Cruise button toggles cruiseOn, .active, aria-pressed, and sim.cruise in Demo Mode
+  assert.equal(dash.cruiseOn, false);
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), false);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
+
+  await map.get('cruiseBtn').dispatch('click');
+  assert.equal(dash.cruiseOn, true);
+  assert.equal(sim.cruise, true);
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), true);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'true');
+
+  await map.get('cruiseBtn').dispatch('click');
+  assert.equal(dash.cruiseOn, false);
+  assert.equal(sim.cruise, false);
+  assert.equal(map.get('cruiseBtn').classList.contains('active'), false);
+  assert.equal(map.get('cruiseBtn').getAttribute('aria-pressed'), 'false');
+
+  // E-brake button cycles data-ebrake "0" -> "1" -> "2" -> "3" -> "0", .active false at "0" and true at 1..3
+  assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), '0');
+  assert.equal(map.get('ebrakeBtn').classList.contains('active'), false);
+  assert.equal(map.get('ebrakeBadge').textContent, 'A');
+
+  for (const [lvl, badge] of [[1, '1'], [2, '2'], [3, '3'], [0, 'A']]) {
+    await map.get('ebrakeBtn').dispatch('click');
+    assert.equal(dash.ebrakeLevel, lvl);
+    assert.equal(sim.ebrakeLevel, lvl);
+    assert.equal(map.get('ebrakeBtn').getAttribute('data-ebrake'), String(lvl));
+    assert.equal(map.get('ebrakeBtn').classList.contains('active'), lvl > 0);
+    assert.equal(map.get('ebrakeBtn').getAttribute('aria-pressed'), String(lvl > 0));
+    assert.equal(map.get('ebrakeBadge').textContent, badge);
+  }
+
+  sim.stop();
+});
+
+test('Dashboard compact gaugeStage wraps corner bars and overlays speedometer without blocking pointer events', () => {
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  const stageMatch = html.match(/<div class="gaugeStage">([\s\S]*?)<\/div>\s*<!-- Segmented Battery Bar -->/);
+  assert.ok(stageMatch, '.gaugeStage must wrap speedometer and corner bars before .batteryRow');
+  const stageHtml = stageMatch[1];
+  const topIdx = stageHtml.indexOf('class="topBar"');
+  const gaugeIdx = stageHtml.indexOf('class="gaugeWrap"');
+  const botIdx = stageHtml.indexOf('class="bottomGaugeBar"');
+  assert.ok(topIdx >= 0 && gaugeIdx > topIdx && botIdx > gaugeIdx);
+
+  const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
+  assert.match(css, /\.gaugeStage\s*\{[^}]*position:\s*relative;/);
+  assert.match(css, /\.topBar\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
+  assert.match(css, /\.bottomGaugeBar\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/);
+  assert.match(css, /\.circleBtn\s*\{[^}]*pointer-events:\s*auto;/);
+  assert.match(css, /\.gaugeWrap\s*\{[^}]*margin-top:\s*0;/);
+  assert.match(css, /\.gaugeSvg\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*340px;/);
 });

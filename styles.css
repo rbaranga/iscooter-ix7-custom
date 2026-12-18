@@ -147,7 +147,7 @@ body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   padding: 12px 14px 16px;
 }
 
@@ -155,7 +155,7 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding: 4px 2px 2px;
 }
 
@@ -178,23 +178,35 @@ body {
   z-index: 1;
 }
 
-/* Top corner buttons */
+/* Speedometer stage with corner buttons */
+
+.gaugeStage {
+  position: relative;
+}
 
 .topBar {
-  position: relative;
-  z-index: 2;
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  pointer-events: none;
 }
 
 .bottomGaugeBar {
-  position: relative;
-  z-index: 2;
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: -20px;
+  margin-top: 0;
+  pointer-events: none;
 }
 
 .circleBtn {
@@ -209,6 +221,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  pointer-events: auto;
   box-shadow: 0 0 14px rgba(0, 210, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, transform 0.1s ease;
 }
@@ -227,11 +240,34 @@ body {
   box-shadow: 0 0 18px rgba(255, 77, 77, 0.45), inset 0 0 12px rgba(255, 77, 77, 0.18);
 }
 
-.cruiseBtn.active,
-.ebrakeBtn.active {
+.cruiseBtn.active {
   border-color: var(--cyan);
   color: var(--cyan);
   box-shadow: 0 0 18px rgba(0, 229, 255, 0.48), inset 0 0 12px rgba(0, 229, 255, 0.18);
+}
+
+.ebrakeBtn[data-ebrake="0"] {
+  border-color: rgba(110, 195, 220, 0.35);
+  color: #a9c4d1;
+  box-shadow: 0 0 14px rgba(0, 210, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.ebrakeBtn[data-ebrake="1"] {
+  border-color: #00f5a0;
+  color: #00f5a0;
+  box-shadow: 0 0 18px rgba(0, 245, 160, 0.45), inset 0 0 12px rgba(0, 245, 160, 0.18);
+}
+
+.ebrakeBtn[data-ebrake="2"] {
+  border-color: #f5a623;
+  color: #f5a623;
+  box-shadow: 0 0 18px rgba(245, 166, 35, 0.48), inset 0 0 12px rgba(245, 166, 35, 0.2);
+}
+
+.ebrakeBtn[data-ebrake="3"] {
+  border-color: #ff4d4d;
+  color: #ff4d4d;
+  box-shadow: 0 0 18px rgba(255, 77, 77, 0.45), inset 0 0 12px rgba(255, 77, 77, 0.18);
 }
 
 .ebrakeBtn.braking {
@@ -258,9 +294,19 @@ body {
   pointer-events: none;
 }
 
-.ebrakeBtn.active .ebrakeBadge {
-  border-color: var(--cyan);
-  color: var(--cyan);
+.ebrakeBtn[data-ebrake="1"] .ebrakeBadge {
+  border-color: #00f5a0;
+  color: #00f5a0;
+}
+
+.ebrakeBtn[data-ebrake="2"] .ebrakeBadge {
+  border-color: #f5a623;
+  color: #f5a623;
+}
+
+.ebrakeBtn[data-ebrake="3"] .ebrakeBadge {
+  border-color: #ff4d4d;
+  color: #ff4d4d;
 }
 
 .ebrakeBtn.braking .ebrakeBadge {
@@ -275,12 +321,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: -16px;
+  margin-top: 0;
 }
 
 .gaugeSvg {
-  width: 96%;
-  max-width: 360px;
+  width: 100%;
+  max-width: 340px;
   height: auto;
   display: block;
 }
@@ -340,26 +386,26 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.speedUnitRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  height: 18px;
+}
+
 .speedUnit {
   font-size: 15px;
   font-weight: 500;
   color: #a5bac6;
-  margin-top: 2px;
-}
-
-.tempIconsRow {
-  height: 18px;
-  width: 112px;
-  margin-top: 8px;
-  margin-bottom: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  line-height: 1;
 }
 
 .tempIconSlot {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -380,6 +426,7 @@ body {
 .subSpeedTrack {
   width: 96px;
   height: 7px;
+  margin-top: 10px;
   border-radius: 999px;
   background: rgba(20, 35, 45, 0.92);
   border: 1px solid rgba(90, 175, 200, 0.28);
@@ -822,16 +869,10 @@ body {
   filter: drop-shadow(0 0 7px rgba(255, 77, 77, 0.65));
 }
 
-.shell.mode-2wd .cruiseBtn.active,
-.shell.mode-2wd .ebrakeBtn.active {
+.shell.mode-2wd .cruiseBtn.active {
   border-color: #ff4d4d;
   color: #ff6b6b;
   box-shadow: 0 0 18px rgba(255, 77, 77, 0.48), inset 0 0 12px rgba(255, 77, 77, 0.18);
-}
-
-.shell.mode-2wd .ebrakeBtn.active .ebrakeBadge {
-  border-color: #ff4d4d;
-  color: #ff6b6b;
 }
 
 /* ---------------- Settings Screen ---------------- */
@@ -1007,6 +1048,7 @@ footer.bar {
 }
 
 @media (max-width: 360px) {
+  .gaugeSvg { width: 90%; }
   .speedVal { font-size: 46px; }
   .metricVal { font-size: 17px; }
 }
