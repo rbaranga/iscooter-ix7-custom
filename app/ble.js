@@ -1,0 +1,314 @@
+// BLE link layer for iScooter iX7/iX4 (GATT 0xFF60, notify 0xFF61, write 0xFF62,
+// mirror 0xFF63, WriteNoRsp). Frames per crc.js. Opcode table per controls.js.
+// Works with Web Bluetooth (HTTPS) or a stub transport (tests, simulator).
+//
+// transport interface:
+//   scan() -> device
+//   connect(device) -> server { getPrimaryService(uuid) -> service }
+//   service.getCharacteristic(uuid) -> char {
+//     startNotifications(),
+//     addEventListener('characteristicvaluechanged', listener),
+//     writeValue(data, {writeType:'write-without-response'}) |
+//     writeValueWithoutResponse(data)
+//   }
+
+import { buildFrame, parseFrame } from './crc.js';
+import { OP, QUERY_TYPE } from './controls.js';
+import { wakeLock } from './wake-lock.js';
+
+const HEARTBEAT_MS = 1000;
+const CONFIRM_TIMEOUT_MS = 2000;
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_MAX_MS = 30000;
+export const SERVICE_UUID = 0xff60;
+export const NOTIFY_UUID = 0xff61;
+export const WRITE_UUID = 0xff62;
+export const WRITE_MIRROR_UUID = 0xff63;
+
+export const BLE_SCAN_OPTIONS = {
+  filters: [
+    { namePrefix: 'iX7' },
+    { namePrefix: 'ix7' },
+    { namePrefix: 'iX4' },
+    { namePrefix: 'ix4' },
+    { services: [SERVICE_UUID] },
+  ],
+  optionalServices: [SERVICE_UUID],
+};
+
+export function matchesScanFilter(device) {
+  if (!device) return false;
+  const name = typeof device.name === 'string' ? device.name : '';
+  const uuids = Array.isArray(device.uuids) ? device.uuids : (Array.isArray(device.services) ? device.services : []);
+  return BLE_SCAN_OPTIONS.filters.some((f) => {
+    if (f.namePrefix) return name.startsWith(f.namePrefix);
+    if (f.services) return f.services.some((s) => uuids.includes(s));
+    return false;
+  });
+}
+
+export class Ble {
+  constructor({
+    transport,
+    reconnectBaseMs = RECONNECT_BASE_MS,
+    confirmTimeoutMs = CONFIRM_TIMEOUT_MS,
+    heartbeatMs = HEARTBEAT_MS,
+  } = {}) {
+    this.transport = transport || null;
+    this.reconnectBaseMs = reconnectBaseMs;
+    this.reconnectDelay = reconnectBaseMs;
+    this.confirmTimeoutMs = confirmTimeoutMs;
+    this.heartbeatMs = heartbeatMs;
+
+    this.device = null;
+    this.server = null;
+    this.writeChar = null;
+    this.notifyChar = null;
+    this.connected = false;
+    this.intentionalDisconnect = false;
+
+    this.queue = [];
+    this.pending = []; // write confirmations awaiting ACK
+    this.listeners = new Set();
+    this.connectionListeners = new Set();
+    this._writing = false;
+    this._boundFrame = null;
+    this._boundDisconnected = null;
+
+    this.heartbeatTimer = null;
+    this.reconnectTimer = null;
+  }
+
+  setTransport(transport) { this.transport = transport; }
+
+  onConnectionChange(cb) {
+    this.connectionListeners.add(cb);
+    return () => this.connectionListeners.delete(cb);
+  }
+
+  _notifyConnection(connected, reason) {
+    this.connectionListeners.forEach((cb) => {
+      try { cb(connected, reason); } catch { /* non-fatal */ }
+    });
+  }
+
+  async scan() {
+    if (this.transport && typeof this.transport.scan === 'function') {
+      return this.transport.scan();
+    }
+    if (typeof navigator !== 'undefined' && navigator.bluetooth) {
+      return await navigator.bluetooth.requestDevice(BLE_SCAN_OPTIONS);
+    }
+    throw new Error('Web Bluetooth is not available and no transport was provided');
+  }
+
+  _detachListeners() {
+    if (this.notifyChar && this._boundFrame && typeof this.notifyChar.removeEventListener === 'function') {
+      try { this.notifyChar.removeEventListener('characteristicvaluechanged', this._boundFrame); } catch { /* ignore */ }
+    }
+    if (this.device && this._boundDisconnected && typeof this.device.removeEventListener === 'function') {
+      try { this.device.removeEventListener('gattserverdisconnected', this._boundDisconnected); } catch { /* ignore */ }
+    }
+  }
+
+  async connect(device) {
+    if (!device) {
+      throw new Error('no BLE device');
+    }
+    this._detachListeners();
+    if (this._boundDisconnected && typeof device.removeEventListener === 'function') {
+      try { device.removeEventListener('gattserverdisconnected', this._boundDisconnected); } catch { /* ignore */ }
+    }
+
+    this.device = device;
+    this.intentionalDisconnect = false;
+
+    if (this.transport && typeof this.transport.connect === 'function') {
+      this.server = await this.transport.connect(device);
+    } else if (device.gatt && typeof device.gatt.connect === 'function') {
+      this.server = await device.gatt.connect();
+    } else {
+      throw new Error('no BLE transport');
+    }
+
+    if (typeof device.addEventListener === 'function') {
+      this._boundDisconnected = () => this.onLinkLost();
+      device.addEventListener('gattserverdisconnected', this._boundDisconnected);
+    }
+
+    const service = await this.server.getPrimaryService(SERVICE_UUID);
+
+    this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+    this._boundFrame = (ev) => this._onFrame(ev && ev.target ? ev.target.value : ev);
+    this.notifyChar.addEventListener('characteristicvaluechanged', this._boundFrame);
+    await this.notifyChar.startNotifications();
+
+    try {
+      this.writeChar = await service.getCharacteristic(WRITE_UUID);
+    } catch (err) {
+      this.writeChar = await service.getCharacteristic(WRITE_MIRROR_UUID); // mirror accepted
+    }
+
+    this.connected = true;
+    this.reconnectDelay = this.reconnectBaseMs;
+    await wakeLock.acquire();
+    this._startHeartbeat();
+    this._processQueue();
+    this._notifyConnection(true, 'connected');
+    return this;
+  }
+
+  async disconnect() {
+    this.intentionalDisconnect = true;
+    this._stopReconnect();
+    this._stopHeartbeat();
+    this.connected = false;
+    this._detachListeners();
+    if (this.server && typeof this.server.disconnect === 'function') {
+      try { await this.server.disconnect(); } catch (err) { /* ignore */ }
+    } else if (this.device && this.device.gatt && typeof this.device.gatt.disconnect === 'function') {
+      try { this.device.gatt.disconnect(); } catch (err) { /* ignore */ }
+    }
+    this._failPending('disconnected');
+    this.queue = [];
+    this._writing = false;
+    await wakeLock.release();
+    this.device = null;
+    this.server = null;
+    this.writeChar = null;
+    this.notifyChar = null;
+    this._notifyConnection(false, 'disconnected');
+  }
+
+  // Called by gattserverdisconnected or transport when the link is lost (auto-reconnect).
+  onLinkLost() {
+    if (!this.connected) return;
+    this.connected = false;
+    this._stopHeartbeat();
+    this._detachListeners();
+    wakeLock.release();
+    this._failPending('link lost');
+    this.queue = [];
+    this._writing = false;
+    this._notifyConnection(false, 'link lost');
+    if (!this.intentionalDisconnect) {
+      this._scheduleReconnect();
+    }
+  }
+
+  write(cmd, type, payload) {
+    if (!this.connected) {
+      return Promise.reject(new Error('not connected'));
+    }
+    const frame = buildFrame(cmd, type, payload);
+    const item = { frame, resolve: null, reject: null, timer: null };
+    const promise = new Promise((res, rej) => { item.resolve = res; item.reject = rej; });
+    // Register for confirmation before sending, so an incoming ACK can match immediately
+    const timer = setTimeout(() => {
+      const pIdx = this.pending.indexOf(item);
+      if (pIdx >= 0) this.pending.splice(pIdx, 1);
+      item.reject(new Error('confirmation timeout'));
+    }, this.confirmTimeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    item.timer = timer;
+    this.pending.push(item);
+    this.queue.push(item);
+    this._processQueue();
+    return promise;
+  }
+
+  onFrame(cb) { this.listeners.add(cb); return () => this.listeners.delete(cb); }
+
+  // Inject an incoming frame (used by the transport stub in tests / simulator).
+  receive(data) { this._onFrame(data); }
+
+  _onFrame(data) {
+    const b = data instanceof DataView
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    const frame = parseFrame(b);
+    if (!frame) return;
+    // Match incoming frame to a pending write confirmation by cmd
+    const idx = this.pending.findIndex((item) => item.frame[2] === frame.cmd);
+    if (idx >= 0) {
+      const item = this.pending.splice(idx, 1)[0];
+      clearTimeout(item.timer);
+      item.resolve(frame);
+    }
+    this.listeners.forEach((cb) => { try { cb(frame); } catch (err) { /* listener errors are non-fatal */ } });
+  }
+
+  async _processQueue() {
+    if (this._writing) return;
+    this._writing = true;
+    try {
+      while (this.queue.length > 0 && this.connected) {
+        const item = this.queue.shift();
+        try {
+          await this._writeRaw(item.frame);
+        } catch (err) {
+          // Send failed: drop from pending, reject
+          const pIdx = this.pending.indexOf(item);
+          if (pIdx >= 0) this.pending.splice(pIdx, 1);
+          clearTimeout(item.timer);
+          item.reject(err);
+        }
+      }
+    } finally {
+      this._writing = false;
+    }
+  }
+
+  async _writeRaw(frame) {
+    const data = new Uint8Array(frame);
+    if (typeof this.writeChar.writeValueWithoutResponse === 'function') {
+      await this.writeChar.writeValueWithoutResponse(data);
+    } else {
+      await this.writeChar.writeValue(data, { writeType: 'write-without-response' });
+    }
+  }
+
+  async _heartbeat() {
+    if (!this.connected) return;
+    try { await this.write(OP.HEARTBEAT, QUERY_TYPE, []); } catch (err) { /* retry next tick */ }
+  }
+
+  _startHeartbeat() {
+    this._stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => this._heartbeat(), this.heartbeatMs);
+    if (typeof this.heartbeatTimer.unref === 'function') this.heartbeatTimer.unref();
+  }
+
+  _stopHeartbeat() {
+    if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+  }
+
+  _scheduleReconnect() {
+    this._stopReconnect();
+    if (!this.device || this.intentionalDisconnect) return;
+    this.reconnectTimer = setTimeout(() => this._reconnect(), this.reconnectDelay);
+    if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
+    this.reconnectDelay = Math.min(this.reconnectDelay * 2, RECONNECT_MAX_MS);
+  }
+
+  _stopReconnect() {
+    if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+  }
+
+  async _reconnect() {
+    if (!this.device || this.intentionalDisconnect) return;
+    try {
+      await this.connect(this.device);
+    } catch (err) {
+      this._scheduleReconnect();
+    }
+  }
+
+  _failPending(reason) {
+    for (const item of this.pending) {
+      clearTimeout(item.timer);
+      item.reject(new Error(reason));
+    }
+    this.pending = [];
+  }
+}

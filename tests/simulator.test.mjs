@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Simulator } from '../app/simulator.js';
+import { parseFrame } from '../app/crc.js';
+import { Telemetry } from '../app/telemetry.js';
+
+test('Simulator emits valid §5 0x20 and 0x21 frames with zero BLE calls', () => {
+  let last = null;
+  let now = 0;
+  const sim = new Simulator({ onTelemetry: (ev) => { last = ev; }, now: () => now });
+  sim.setGearboxConnection(true, true);
+  sim.step(0.1, now);
+
+  assert.ok(last);
+  const p20 = parseFrame(last.frame);
+  const p21 = parseFrame(last.frame21);
+  assert.equal(p20.cmd, 0x20);
+  assert.equal(p20.type, 0x03);
+  assert.equal(p21.cmd, 0x21);
+  assert.equal(p21.type, 0x03);
+
+  const t = Telemetry.parse(last.frame);
+  const ext = Telemetry.parseExtended(last.frame21);
+  assert.equal(t.country, 0x03);
+  assert.equal(t.meterSupplier, 0x03);
+  assert.equal(t.protocol, 0x21);
+  assert.equal(ext.odo, 19); // not double-scaled
+  assert.equal(ext.voltage, 53.2);
+});
+
+test('Simulator Accel raises targetSpeed to speedLimit and shifts Open gearbox; release coasts', () => {
+  let now = 0;
+  const sim = new Simulator({ onTelemetry: () => {}, now: () => now });
+  sim.setGearboxConnection(true, true);
+
+  sim.setAccelerating(true);
+  assert.equal(sim.targetSpeed, 20);
+
+  // Step 4 seconds in 1s chunks so gearbox dwell (700ms) advances across gears
+  for (let i = 0; i < 4; i++) {
+    now += 1000;
+    sim.step(1.0, now);
+  }
+  assert.equal(sim.speed, 20);
+  assert.equal(sim.gear, 3);
+
+  // Release Accel -> coasts down
+  sim.setAccelerating(false);
+  now += 1000;
+  sim.step(1.0, now);
+  assert.ok(sim.speed < 20);
+});
+
+test('Simulator locked bit does not clobber zeroStart bit, and Closed gear is preserved on tick', () => {
+  let last = null;
+  let now = 0;
+  const sim = new Simulator({ onTelemetry: (ev) => { last = ev; }, now: () => now });
+  sim.setGearboxConnection(true, true);
+
+  sim.setLocked(true);
+  sim.step(0.1, now);
+  assert.equal(last.telemetry.locked, true);
+  assert.equal(last.telemetry.zeroStart, true); // DE.1.00 kick-start remains 1
+
+  sim.setLocked(false);
+  sim.step(0.1, now);
+  assert.equal(last.telemetry.locked, false);
+  assert.equal(last.telemetry.zeroStart, true); // independent of locked!
+
+  // Manual gear switches to Closed and is not overwritten on tick at standstill
+  sim.setGear(2);
+  assert.equal(sim.gearbox.mode, 'Closed');
+  now += 1000;
+  sim.step(0.5, now);
+  assert.equal(sim.gear, 2);
+  assert.equal(last.telemetry.speedMode, 2);
+});

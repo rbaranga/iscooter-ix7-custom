@@ -1,0 +1,150 @@
+/* iX7 Pro DE — dark flat instrument UI (R14).
+   No gradients, no glows, no emoji. Tabular numerals. Touch targets >= 44px.
+   Single accent hue on data. */
+
+:root {
+  --bg: #121212;
+  --panel: #1e1e1e;
+  --border: #333333;
+  --text: #e0e0e0;
+  --muted: #999999;
+  --accent: #00d084;   /* one hue on data */
+  --accentDim: #008a50;
+  --danger: #ff4444;
+  --warn: #ffb300;
+  --on: #00d084;
+  --off: #666666;
+  --locked: #ff4444;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  height: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body { font-size: 16px; line-height: 1.4; }
+
+.shell { display: flex; flex-direction: column; height: 100vh; }
+.wrap { flex: 1; overflow-y: auto; padding: 12px; }
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+header.bar { gap: 16px; }
+header.bar h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.2px; }
+.iconBtn { width: 44px; height: 44px; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.iconBtn:active { background: var(--accentDim); }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.infoCard[hidden] { display: none; }
+.infoRow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.infoText { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+
+.bigSpeed {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 72px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+#speedUnit { font-size: 24px; opacity: 0.7; }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.grid2 > * { flex: 1 1 calc(50% - 4px); }
+.grid4 > * { flex: 1 1 calc(25% - 6px); }
+
+.tile {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.val { font-size: 18px; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.chips { gap: 6px; }
+.chip {
+  flex: 0 0 auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.chip.toggle { background: var(--panel); color: var(--accent); border-color: var(--accent); }
+
+.btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn:active { background: var(--accentDim); border-color: var(--accent); }
+.btn.active, .btn.mode.active { background: var(--accent); color: #000; border-color: var(--accent); }
+.btn.btnLock:active { background: var(--locked); border-color: var(--locked); }
+.btn.accel:active { background: var(--on); border-color: var(--on); color: #000; }
+.btn.brake:active { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.status {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 4px 0;
+  text-align: center;
+}
+.status.connected { color: var(--on); }
+.status.demo { color: var(--warn); }
+.status.error { color: var(--danger); }
+.status.warn { color: var(--warn); }
+
+.val.on { color: var(--on); }
+.val.off { color: var(--off); }
+.val.locked { color: var(--locked); }
+
+.demoPad { gap: 8px; margin-top: 10px; }
+.demoPad .btn { height: 56px; font-size: 16px; }
+
+footer.bar { margin-top: auto; font-size: 12px; color: var(--muted); justify-content: center; }
+
+@media (max-width: 480px) {
+  .bigSpeed { font-size: 56px; }
+  .grid4 > * { flex: 1 1 calc(50% - 4px); }
+  .wrap { padding: 8px; }
+}

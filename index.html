@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
+  <title>iX7 Pro DE — iScooter Custom PWA</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="bar">
+      <button id="menuBtn" class="iconBtn" type="button" aria-expanded="false">Info</button>
+      <h1>iX7 Pro</h1>
+      <div id="hdrStatus" class="status">Offline</div>
+    </header>
+
+    <main class="wrap">
+      <section id="infoPanel" class="card infoCard" hidden>
+        <div class="infoRow"><span>Wake Lock</span><span id="wakeLockStatus">inactive</span></div>
+        <div class="infoRow"><span>0x62 Limit Bounds</span><span id="limitBounds">6 - 20 km/h</span></div>
+        <p class="infoText">DE ABE P668*00: 20 km/h limit applies on public roads. Daytime Brake Flash pulses 0x33 ch0 (head + rear) on brake when headlight is OFF.</p>
+      </section>
+
+      <section class="card">
+        <div class="bigSpeed">
+          <span id="speed">0.0</span><span id="speedUnit">km/h</span>
+        </div>
+        <div class="row chips">
+          <div class="chip" id="gear">0</div>
+          <div class="chip" id="gearLabel">Walk</div>
+          <div class="chip" id="gearKmh">6 km/h</div>
+          <div class="chip toggle" id="modeBadge">Offline</div>
+        </div>
+
+        <div class="row grid2">
+          <div class="tile"><span class="lbl">Battery</span><span class="val" id="battery">— %</span></div>
+          <div class="tile"><span class="lbl">Voltage</span><span class="val" id="voltage">— V</span></div>
+          <div class="tile"><span class="lbl">Current</span><span class="val" id="current">— A</span></div>
+          <div class="tile"><span class="lbl">Power</span><span class="val" id="power">— W</span></div>
+        </div>
+
+        <div class="row grid2">
+          <div class="tile"><span class="lbl">Trip</span><span class="val" id="trip">— km</span></div>
+          <div class="tile"><span class="lbl">ODO</span><span class="val" id="odo">— km</span></div>
+          <div class="tile"><span class="lbl">Motor</span><span class="val" id="motorTemp">— °C</span></div>
+          <div class="tile"><span class="lbl">Brake</span><span class="val" id="brake">off</span></div>
+        </div>
+
+        <div class="row grid4">
+          <div class="tile"><span class="lbl">Lights</span><span class="val" id="lights">off</span></div>
+          <div class="tile"><span class="lbl">Lock</span><span class="val" id="lock">unlocked</span></div>
+          <div class="tile"><span class="lbl">Cruise</span><span class="val" id="cruise">off</span></div>
+          <div class="tile"><span class="lbl">E-Brake</span><span class="val" id="ebrake">—</span></div>
+        </div>
+
+        <div class="row grid2">
+          <div class="tile"><span class="lbl">Drive</span><span class="val" id="drive">1WD</span></div>
+          <div class="tile"><span class="lbl">Unit</span><span class="val" id="unitSel">km/h</span></div>
+          <div class="tile"><span class="lbl">Limit</span><span class="val" id="speedLimit">20 km/h</span></div>
+          <div class="tile"><span class="lbl">ZeroStart</span><span class="val" id="zeroStart">off</span></div>
+        </div>
+      </section>
+
+      <section class="card controls">
+        <div class="row grid4" id="modeRow">
+          <button id="mode0" class="btn mode" type="button">Walk</button>
+          <button id="mode1" class="btn mode" type="button">Eco</button>
+          <button id="mode2" class="btn mode" type="button">Race</button>
+          <button id="mode3" class="btn mode" type="button">Sport</button>
+        </div>
+
+        <div class="row grid4">
+          <button id="lightBtn" class="btn" type="button">Headlight</button>
+          <button id="cruiseBtn" class="btn" type="button">Cruise</button>
+          <button id="ebrakeBtn" class="btn" type="button">E-Brake</button>
+          <button id="driveBtn" class="btn" type="button">Drive</button>
+        </div>
+
+        <div class="row grid2">
+          <button id="unitBtn" class="btn" type="button">Unit</button>
+          <button id="limitBtn" class="btn" type="button">Limit</button>
+          <button id="lockBtn" class="btn btnLock" type="button">Lock</button>
+          <button id="gearboxBtn" class="btn" type="button">Gearbox: Open</button>
+        </div>
+
+        <div class="row">
+          <button id="brakeFlashBtn" class="btn" type="button" aria-pressed="false">Daytime Brake Flash (headlight-coupled): OFF</button>
+        </div>
+
+        <div class="row grid2">
+          <button id="demoBtn" class="btn" type="button">Demo Mode</button>
+          <button id="connBtn" class="btn" type="button">Connect</button>
+        </div>
+
+        <div class="row demoPad" id="demoPad" style="display:none">
+          <button id="accelBtn" class="btn accel" type="button">Accel</button>
+          <button id="brakeBtn" class="btn brake" type="button">Brake</button>
+        </div>
+
+        <div id="appStatus" class="status">Offline</div>
+      </section>
+    </main>
+
+    <footer class="bar">
+      <span id="versions">proto — / meter — / ctrl — / country — / supplier —</span>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { Ble } from './app/ble.js';
+    import { Simulator } from './app/simulator.js';
+    import { Dashboard } from './app/dashboard.js';
+
+    const ble = new Ble();
+    const sim = new Simulator();
+    const dash = new Dashboard({ ble, simulator: sim });
+    dash.init();
+
+    // Service worker registration (PWA offline)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => { });
+    }
+  </script>
+</body>
+</html>
