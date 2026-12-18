@@ -118,7 +118,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
     'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
     'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
-    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon',
+    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow',
     'batterySegments', 'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall',
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'driveBtn',
@@ -430,7 +430,9 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
 
   // Dynamic gauge ticks update when maxSpeed > 20
   dash.speedLimitBounds = { min: 6, max: 30 };
-  notify(buildFrame(0x20, 0x03, new Uint8Array(p20)));
+  const p20Max30 = [...p20];
+  p20Max30[7] = 30;
+  notify(buildFrame(0x20, 0x03, new Uint8Array(p20Max30)));
   await tick();
   assert.ok(String(map.get('speedTicks').innerHTML).includes('>30</text>'));
 
@@ -821,4 +823,116 @@ test('Dashboard compact gaugeStage wraps corner bars and overlays speedometer wi
   assert.match(css, /\.circleBtn\s*\{[^}]*pointer-events:\s*auto;/);
   assert.match(css, /\.gaugeWrap\s*\{[^}]*margin-top:\s*0;/);
   assert.match(css, /\.gaugeSvg\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*340px;/);
+});
+
+test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline)', async () => {
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  assert.match(html, /<\/div>\s*<div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">[\s\S]*?<span class="flowDot"><\/span>[\s\S]*?<\/div>\s*<!-- Segmented Battery Bar -->/);
+
+  const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
+  assert.match(css, /\.energyFlow\[data-flow="consume"\] \.flowDot[\s\S]*animation:\s*flowUp/);
+  assert.match(css, /\.energyFlow\[data-flow="regen"\] \.flowDot[\s\S]*animation:\s*flowDown/);
+  assert.match(css, /\.energyFlow\[data-flow="idle"\] \.flowDot[\s\S]*opacity:\s*0;[\s\S]*animation:\s*none;/);
+
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, notify } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+
+  await map.get('connBtn').dispatch('click');
+  await tick();
+
+  const p20 = new Uint8Array([
+    0x00, 0x00, 0x00, 80,
+    0, 0, 0, 20, 0, 0,
+    0x00, 0x80,
+    0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ]);
+  notify(buildFrame(0x20, 0x03, p20));
+  await tick();
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
+
+  const sendExt = async (powerW, currentA) => {
+    const p21 = new Uint8Array(18);
+    const pRaw = Math.trunc(powerW * 10) & 0xffff;
+    const cRaw = Math.trunc(currentA * 100) & 0xffff;
+    p21[0] = pRaw & 0xff; p21[1] = (pRaw >>> 8) & 0xff;
+    p21[4] = cRaw & 0xff; p21[5] = (cRaw >>> 8) & 0xff;
+    notify(buildFrame(0x21, 0x03, p21));
+    await tick();
+  };
+
+  // Consume: power > 5 or current > 0.1
+  await sendExt(120, 2.2);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'consume');
+
+  // Idle deadband
+  await sendExt(3, 0.05);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
+
+  // Regen: power < -5 or current < -0.1
+  await sendExt(-85, -1.6);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
+
+  // Offline resets to idle
+  await map.get('connBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
+});
+
+test('Dashboard dynamic gearbox, gearKmh, and gauge scaling with 0x62 [6, 40] and 0x20 speedLimit 40 / 15', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, notify } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+
+  await map.get('connBtn').dispatch('click');
+  await tick();
+  wakeLock.active = true;
+
+  // 0x62 reports [6, 40]
+  notify(buildFrame(0x62, 0x04, new Uint8Array([6, 40])));
+  await tick();
+  assert.deepStrictEqual(dash.speedLimitBounds, { min: 6, max: 40 });
+  assert.equal(dash.gearbox.maxSpeed, 20);
+
+  // 0x20 reports speedLimit = 40, speed = 11.0 km/h, speedMode = 2 (Race)
+  // At 40 km/h scale (2x): gear 0->1 threshold is 10.0, 1->2 is 18.0 -> shifts 0 -> 1
+  // gearKmh[2] = Math.round(15 * (40 / 20)) = 30 km/h
+  const send20 = async (speedKmh, limit, speedMode) => {
+    const rawSpeed = Math.round(speedKmh * 10);
+    const p20 = new Uint8Array([
+      0x00, 0x00, 0x00, 90,
+      rawSpeed & 0xff, 0, 0, limit, (rawSpeed >>> 8) & 0x03, 0,
+      speedMode & 0x07,
+      0x80,
+      0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+    ]);
+    notify(buildFrame(0x20, 0x03, p20));
+    await tick();
+  };
+
+  await send20(11.0, 40, 2);
+  assert.equal(dash.gearbox.maxSpeed, 40);
+  assert.equal(dash.gearbox.gear, 1);
+  assert.equal(map.get('gearKmh').textContent, '30 km/h');
+  assert.ok(String(map.get('speedTicks').innerHTML).includes('>40</text>'));
+
+  // Lower speedLimit = 15 (within [6, 40] bounds) scales gearKmh and gauge ticks down to 15
+  await send20(5.0, 15, 2);
+  assert.equal(dash.gearbox.maxSpeed, 15);
+  assert.equal(map.get('gearKmh').textContent, '11 km/h');
+  assert.ok(String(map.get('speedTicks').innerHTML).includes('>15</text>'));
+
+  // 0x62 narrowing bounds below current speedLimit clamps speedLimit & gearbox.maxSpeed
+  dash.speedLimit = 30;
+  notify(buildFrame(0x62, 0x04, new Uint8Array([6, 18])));
+  await tick();
+  assert.equal(dash.speedLimit, 18);
+  assert.equal(dash.gearbox.maxSpeed, 18);
+
+  wakeLock.active = false;
+  await ble.disconnect();
 });

@@ -72,6 +72,24 @@ test('Open: thresholds scale when maxSpeed > 20', () => {
   assert.deepStrictEqual(g.update(6.25, 25), { gear: 1, mode: 'Open' });
 });
 
+test('Open: thresholds scale dynamically when maxSpeed < 20 (e.g. 15 km/h)', () => {
+  let now = 0;
+  const g = new Gearbox({ now: () => now });
+  g.setConnectionState(true); g.setWakeLock(true);
+  // maxSpeed = 15 -> scale = 0.75: up = [3.75, 6.75, 10.5], down = [2.625, 5.625, 9.375]
+  g.update(0, 15);
+  now = 900;
+  assert.deepStrictEqual(g.update(3.7, 15), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(3.75, 15), { gear: 1, mode: 'Open' });
+  now = 1600;
+  assert.deepStrictEqual(g.update(6.7, 15), { gear: 1, mode: 'Open' });
+  assert.deepStrictEqual(g.update(6.75, 15), { gear: 2, mode: 'Open' });
+  now = 2300;
+  assert.deepStrictEqual(g.update(10.5, 15), { gear: 3, mode: 'Open' });
+  now = 3000;
+  assert.deepStrictEqual(g.update(9.3, 15), { gear: 2, mode: 'Open' });
+});
+
 test('setGear switches mode to Closed and holds selected gear', () => {
   let now = 0;
   const g = new Gearbox({ mode: 'Open', now: () => now });

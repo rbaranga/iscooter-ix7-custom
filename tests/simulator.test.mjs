@@ -108,3 +108,16 @@ test('Simulator thermal physics: holding Accel at full speed heats motorTemp > 8
   assert.ok(sim.motorTemp < peakTemp, `expected motorTemp < ${peakTemp}, got ${sim.motorTemp}`);
   assert.ok(sim.motorTemp >= 25);
 });
+
+test('Simulator Closed-mode _speedCap scales with speedLimit / 20', () => {
+  const sim = new Simulator();
+  sim.setSpeedLimit(40);
+  sim.setAccelerating(true);
+  sim.setGear(1); // base cap 10 -> scaled 20
+  assert.equal(sim._speedCap(), 20);
+
+  sim.setSpeedLimit(15);
+  sim.setAccelerating(true);
+  sim.setGear(2); // base cap 15 -> scaled 11.25
+  assert.equal(sim._speedCap(), 11.25);
+});

@@ -172,13 +172,27 @@ export class Dashboard {
         this._onTelemetry({ telemetry: this._lastTelemetry, extended: ext });
       }
     } else if (frame.cmd === 0x62 && frame.payload && frame.payload.length >= 2) {
-      this.speedLimitBounds = { min: frame.payload[0], max: frame.payload[1] };
+      const min = frame.payload[0];
+      const max = frame.payload[1];
+      this.speedLimitBounds = { min, max };
+      if (max >= min) {
+        this.speedLimit = Math.max(min, Math.min(max, this.speedLimit));
+      }
+      this.gearbox.maxSpeed = this.speedLimit;
       if (this._refs.limitBounds) {
-        this._refs.limitBounds.textContent = `${frame.payload[0]} - ${frame.payload[1]} km/h`;
+        this._refs.limitBounds.textContent = `${min} - ${max} km/h`;
       }
     } else if (frame.type === 0x89) {
       this._setStatus('Wrong lock PIN (0x89)', 'error');
     }
+  }
+
+  _effectiveMaxSpeed(t) {
+    const boundsMax = this.speedLimitBounds.max > 0 ? this.speedLimitBounds.max : 20;
+    if (t && t.speedLimit > 0) {
+      return Math.min(t.speedLimit, boundsMax);
+    }
+    return this.speedLimit > 0 ? Math.min(this.speedLimit, boundsMax) : boundsMax;
   }
 
   _onTelemetry({ telemetry, extended }) {
@@ -197,12 +211,13 @@ export class Dashboard {
     this.headlightOn = (telemetry.lights & 0x18) !== 0;
 
     // Open-mode Gearbox in active BLE connection (requires BLE + Wake Lock)
+    const reportedMax = this._effectiveMaxSpeed(telemetry);
     if (!this.demoMode && this.ble && this.ble.connected) {
       this.gearbox.setConnectionState(true);
       this.gearbox.setWakeLock(wakeLock.active);
       if (this.gearbox.mode === 'Open') {
         const prevGear = this.gearbox.gear;
-        const gb = this.gearbox.update(telemetry.speed, this.speedLimitBounds.max);
+        const gb = this.gearbox.update(telemetry.speed, reportedMax);
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._sendControl(controls.setRidingMode(gb.gear));
         }
@@ -223,7 +238,8 @@ export class Dashboard {
     if (r.speedUnit) r.speedUnit.textContent = t.unit === 1 ? 'mph' : 'km/h';
 
     // Speedometer arc, ticks, and sub-speed pill bar
-    const maxScale = Math.max(20, this.speedLimitBounds.max || 20, this.speedLimit || 20);
+    const reportedMax = this._effectiveMaxSpeed(t);
+    const maxScale = Math.max(1, reportedMax);
     if (maxScale !== this._lastGaugeMax && r.speedTicks) {
       this._lastGaugeMax = maxScale;
       r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale);
@@ -252,12 +268,23 @@ export class Dashboard {
     // Gear + active riding mode button highlight + H-gate + mode badge
     if (r.gear) r.gear.textContent = String(t.speedMode);
     if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[t.speedMode] ?? '—';
-    if (r.gearKmh) r.gearKmh.textContent = GEAR_KMH[t.speedMode] != null ? `${GEAR_KMH[t.speedMode]} km/h` : '—';
+    if (r.gearKmh) {
+      const baseKmh = GEAR_KMH[t.speedMode];
+      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * (reportedMax / 20))} km/h` : '—';
+    }
 
     this._setHGateGear(t.speedMode);
     this._updateModeBadge();
     this._updateDrivePills();
     this._updateTopButtons(!!t.brake);
+
+    // Energy flow animation state
+    let flow = 'idle';
+    if (ext) {
+      if (ext.power > 5 || ext.current > 0.1) flow = 'consume';
+      else if (ext.power < -5 || ext.current < -0.1) flow = 'regen';
+    }
+    if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
 
     // Battery / segmented bar / voltage / current / power
     if (r.battery) r.battery.textContent = `${t.battery} %`;
@@ -511,7 +538,7 @@ export class Dashboard {
     const ids = [
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
-      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
@@ -544,6 +571,7 @@ export class Dashboard {
       this.braking = false;
       if (r.tempColdIcon) r.tempColdIcon.hidden = true;
       if (r.tempWarnIcon) r.tempWarnIcon.hidden = true;
+      if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', 'idle');
       this._updateTopButtons(false);
     }
 

@@ -476,6 +476,82 @@ body {
   }
 }
 
+/* Subtle Energy Flow Channel */
+
+.energyFlow {
+  height: 14px;
+  width: 24px;
+  margin: -2px auto;
+  position: relative;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.flowDot {
+  position: absolute;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.energyFlow[data-flow="consume"] .flowDot {
+  background: var(--cyan);
+  box-shadow: 0 0 6px var(--cyan);
+  animation: flowUp 1.5s linear infinite;
+}
+
+.energyFlow[data-flow="regen"] .flowDot {
+  background: #00f59b;
+  box-shadow: 0 0 6px #00f59b;
+  animation: flowDown 1.5s linear infinite;
+}
+
+.energyFlow[data-flow="idle"] .flowDot {
+  opacity: 0;
+  animation: none;
+}
+
+.energyFlow .flowDot:nth-child(1) { animation-delay: 0s; }
+.energyFlow .flowDot:nth-child(2) { animation-delay: 0.5s; }
+.energyFlow .flowDot:nth-child(3) { animation-delay: 1.0s; }
+
+@keyframes flowUp {
+  0% {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  75% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+@keyframes flowDown {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.5;
+  }
+  75% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
 /* Segmented Battery Bar */
 
 .batteryRow {
@@ -873,6 +949,11 @@ body {
   border-color: #ff4d4d;
   color: #ff6b6b;
   box-shadow: 0 0 18px rgba(255, 77, 77, 0.48), inset 0 0 12px rgba(255, 77, 77, 0.18);
+}
+
+.shell.mode-2wd .energyFlow[data-flow="consume"] .flowDot {
+  background: #ff6b6b;
+  box-shadow: 0 0 6px #ff6b6b;
 }
 
 /* ---------------- Settings Screen ---------------- */

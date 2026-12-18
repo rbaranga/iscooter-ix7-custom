@@ -113,9 +113,11 @@ export class Simulator {
   }
 
   _speedCap() {
-    return this.gearbox.mode === 'Closed'
-      ? Math.min(this.targetSpeed, [6, 10, 15, 20][this.gear] ?? this.speedLimit)
-      : this.targetSpeed;
+    if (this.gearbox.mode !== 'Closed') return this.targetSpeed;
+    const baseCap = [6, 10, 15, 20][this.gear];
+    if (baseCap == null) return this.targetSpeed;
+    const scale = this.speedLimit > 0 ? this.speedLimit / 20 : 1;
+    return Math.min(this.targetSpeed, baseCap * scale);
   }
 
   step(dtSeconds, now = this.now()) {

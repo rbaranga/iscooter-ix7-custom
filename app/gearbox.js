@@ -2,7 +2,7 @@
 // Open mode: automatic upshift/downshift with hysteresis deadband, min dwell
 // between shifts, emergency drop to gear 0 at standstill. Closed mode: rider
 // selects the gear manually (override). Thresholds default [6,10,15,20] km/h
-// for DE.1.00 and scale with max speed (> 20 km/h).
+// for DE.1.00 and scale proportionally with any positive max speed.
 // Open shifting requires an active BLE connection + wake lock (set via
 // setConnectionState / setWakeLock); otherwise gear 0 is held.
 
@@ -40,7 +40,7 @@ export class Gearbox {
       this.maxSpeed = maxSpeed;
     }
     const effectiveMax = this.maxSpeed > 0 ? this.maxSpeed : 20;
-    const scale = effectiveMax > 20 ? effectiveMax / 20 : 1;
+    const scale = effectiveMax / 20;
     const up = DEFAULT_UP.map((t) => t * scale);
     const down = DEFAULT_DOWN.map((t) => t * scale);
 
