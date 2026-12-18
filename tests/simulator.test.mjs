@@ -75,3 +75,36 @@ test('Simulator locked bit does not clobber zeroStart bit, and Closed gear is pr
   assert.equal(sim.gear, 2);
   assert.equal(last.telemetry.speedMode, 2);
 });
+
+test('Simulator thermal physics: holding Accel at full speed heats motorTemp > 80 °C, releasing cools down', () => {
+  let now = 0;
+  const sim = new Simulator({ onTelemetry: () => {}, now: () => now });
+  sim.setGearboxConnection(true, true);
+  assert.equal(sim.motorTemp, 25);
+
+  sim.setAccelerating(true);
+  // First 3s accelerates toward cap (20 km/h) -> gentle warm-up below 40 °C
+  for (let i = 0; i < 3; i++) {
+    now += 1000;
+    sim.step(1.0, now);
+  }
+  assert.ok(sim.motorTemp > 25 && sim.motorTemp < 40, `expected gentle warm-up, got ${sim.motorTemp}`);
+
+  // Continue holding Accel at full speed (cap=20 km/h) -> heats above 80 °C (capped at 100 °C)
+  for (let i = 0; i < 12; i++) {
+    now += 1000;
+    sim.step(1.0, now);
+  }
+  assert.equal(sim.speed, 20);
+  assert.ok(sim.motorTemp > 80, `expected motorTemp > 80 at sustained full speed, got ${sim.motorTemp}`);
+  const peakTemp = sim.motorTemp;
+
+  // Release Accel -> motorTemp decreases toward 25 °C floor
+  sim.setAccelerating(false);
+  for (let i = 0; i < 5; i++) {
+    now += 1000;
+    sim.step(1.0, now);
+  }
+  assert.ok(sim.motorTemp < peakTemp, `expected motorTemp < ${peakTemp}, got ${sim.motorTemp}`);
+  assert.ok(sim.motorTemp >= 25);
+});

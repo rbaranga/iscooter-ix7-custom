@@ -59,6 +59,7 @@ export class Dashboard {
     if (this._refs.settingsView) this._refs.settingsView.hidden = true;
     if (this._refs.mainView) this._refs.mainView.hidden = true;
     if (this._refs.connectView) this._refs.connectView.hidden = false;
+    if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
     this._wireControls();
     this._setHGateGear(this.gearbox.gear);
     this._updateDrivePills();
@@ -219,11 +220,16 @@ export class Dashboard {
         r.speedArc.setAttribute('stroke-dashoffset', dashOffset);
       }
     }
-    if (r.subSpeedFill && r.subSpeedFill.style) {
-      const limit = Math.max(1, t.speedLimit || this.speedLimit || 20);
-      const subPct = Math.max(0, Math.min(100, (t.speed / limit) * 100)).toFixed(1);
-      r.subSpeedFill.style.width = `${subPct}%`;
+    const temp = ext && ext.motorTemp !== undefined ? ext.motorTemp : 0;
+    const tempPct = Math.max(0, Math.min(100, (temp / 80) * 100));
+    if (r.subSpeedFill) {
+      if (r.subSpeedFill.style) {
+        r.subSpeedFill.style.clipPath = `inset(0 ${(100 - tempPct).toFixed(1)}% 0 0 round 999px)`;
+      }
+      r.subSpeedFill.setAttribute?.('data-temp', String(Math.round(temp)));
+      r.subSpeedFill.setAttribute?.('data-pct', tempPct.toFixed(1));
     }
+    if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(temp > 80);
 
     // Gear + active riding mode button highlight + H-gate + mode badge
     if (r.gear) r.gear.textContent = String(t.speedMode);
@@ -410,7 +416,7 @@ export class Dashboard {
     const ids = [
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
-      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempWarnIcon',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',

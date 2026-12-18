@@ -112,7 +112,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
     'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
     'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
-    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill',
+    'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempWarnIcon',
     'batterySegments', 'hGate', 'shifterKnob',
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'driveBtn',
@@ -368,7 +368,8 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   await tick();
 
   assert.equal(map.get('speedArc').getAttribute('stroke-dashoffset'), '50.0');
-  assert.equal(map.get('subSpeedFill').style.width, '50.0%');
+  assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 100.0% 0 0 round 999px)');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '0.0');
   assert.equal(map.get('batterySegments').getAttribute('data-active'), '11');
   assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
   assert.equal(map.get('drive2wdBtn').classList.contains('active'), true);
@@ -461,4 +462,58 @@ test('Dashboard initial connect screen: #initDemoBtn enters/exits demo and #init
   assert.equal(map.get('initStatus').textContent, 'BLE error: User cancelled');
   assert.equal(map.get('initStatus').className, 'status error');
   sim.stop();
+});
+
+test('Dashboard motor temperature bar updates subSpeedFill clipPath/data-pct and toggles #tempWarnIcon above 80 °C', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const { transport, notify } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+
+  await map.get('connBtn').dispatch('click');
+  await tick();
+
+  // Send initial 0x20 frame so 0x21 updates trigger _render
+  const p20 = new Uint8Array([
+    0x00, 0x00, 0x00, 80,
+    0, 0, 0, 20, 0, 0,
+    0x00, 0x80,
+    0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ]);
+  notify(buildFrame(0x20, 0x03, p20));
+  await tick();
+
+  const sendTemp = async (temp) => {
+    const p21 = new Uint8Array(17);
+    p21[14] = temp & 0xff;
+    notify(buildFrame(0x21, 0x03, p21));
+    await tick();
+  };
+
+  await sendTemp(0);
+  assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 100.0% 0 0 round 999px)');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '0.0');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '0');
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
+  await sendTemp(40);
+  assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 50.0% 0 0 round 999px)');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '50.0');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '40');
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
+  await sendTemp(80);
+  assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 0.0% 0 0 round 999px)');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '100.0');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '80');
+  assert.equal(map.get('tempWarnIcon').hidden, true);
+
+  await sendTemp(81);
+  assert.equal(map.get('subSpeedFill').style.clipPath, 'inset(0 0.0% 0 0 round 999px)');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-pct'), '100.0');
+  assert.equal(map.get('subSpeedFill').getAttribute('data-temp'), '81');
+  assert.equal(map.get('tempWarnIcon').hidden, false);
+
+  await ble.disconnect();
 });

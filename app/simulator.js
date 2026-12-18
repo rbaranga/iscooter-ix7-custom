@@ -112,6 +112,12 @@ export class Simulator {
     this.gearbox.setWakeLock(wakeLock);
   }
 
+  _speedCap() {
+    return this.gearbox.mode === 'Closed'
+      ? Math.min(this.targetSpeed, [6, 10, 15, 20][this.gear] ?? this.speedLimit)
+      : this.targetSpeed;
+  }
+
   step(dtSeconds, now = this.now()) {
     const dt = Math.max(0, dtSeconds);
 
@@ -119,9 +125,7 @@ export class Simulator {
     if (this.braking) {
       this.speed = Math.max(0, this.speed - BRAKE_KMH_S * dt);
     } else if (this.accelerating) {
-      const cap = this.gearbox.mode === 'Closed'
-        ? Math.min(this.targetSpeed, [6, 10, 15, 20][this.gear] ?? this.speedLimit)
-        : this.targetSpeed;
+      const cap = this._speedCap();
       this.speed = Math.min(cap, this.speed + ACCEL_KMH_S * dt);
     } else if (this.cruise && this.targetSpeed > 0) {
       if (this.speed < this.targetSpeed) {
@@ -154,8 +158,14 @@ export class Simulator {
     this.odo += distKm;
 
     // Motor temp
-    const targetTemp = 25 + (p / 1000) * 15;
-    this.motorTemp += (targetTemp - this.motorTemp) * 0.1 * dt;
+    const cap = this._speedCap();
+    if (this.accelerating && !this.braking && cap > 0 && this.speed >= cap - 0.01) {
+      this.motorTemp = Math.min(100, this.motorTemp + 6.0 * dt);
+    } else if (this.accelerating && !this.braking) {
+      if (this.motorTemp < 40) this.motorTemp = Math.min(40, this.motorTemp + 1.5 * dt);
+    } else {
+      this.motorTemp = Math.max(25, this.motorTemp - 4.0 * dt);
+    }
 
     this._emit();
   }
