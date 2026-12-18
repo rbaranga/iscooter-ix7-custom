@@ -57,7 +57,8 @@ export class Dashboard {
   init() {
     this._cacheRefs();
     if (this._refs.settingsView) this._refs.settingsView.hidden = true;
-    if (this._refs.mainView) this._refs.mainView.hidden = false;
+    if (this._refs.mainView) this._refs.mainView.hidden = true;
+    if (this._refs.connectView) this._refs.connectView.hidden = false;
     this._wireControls();
     this._setHGateGear(this.gearbox.gear);
     this._updateDrivePills();
@@ -407,6 +408,7 @@ export class Dashboard {
 
   _cacheRefs() {
     const ids = [
+      'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
       'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
@@ -430,6 +432,22 @@ export class Dashboard {
   _updateModeUI() {
     const r = this._refs;
     const isBleConn = !!(this.ble && this.ble.connected);
+    const isActive = this.demoMode || isBleConn;
+
+    if (!r.settingsView || r.settingsView.hidden) {
+      if (r.connectView) r.connectView.hidden = isActive;
+      if (r.mainView) r.mainView.hidden = !isActive;
+    }
+
+    if (r.statusDot) r.statusDot.hidden = this.demoMode;
+    if (r.hdrStatus && this.demoMode) {
+      r.hdrStatus.textContent = 'Exit Demo';
+      r.hdrStatus.className = 'status demo';
+    }
+    if (r.statusConnBtn && typeof r.statusConnBtn.setAttribute === 'function') {
+      r.statusConnBtn.setAttribute('aria-label', this.demoMode ? 'Exit Demo Mode' : 'Bluetooth connection status');
+    }
+
     if (r.demoBtn) r.demoBtn.textContent = this.demoMode ? 'Exit Demo' : 'Demo Mode';
     if (r.connBtn) {
       r.connBtn.disabled = this.demoMode;
@@ -447,11 +465,15 @@ export class Dashboard {
       this._refs.appStatus.textContent = msg;
       this._refs.appStatus.className = cls;
     }
+    if (this._refs.initStatus) {
+      this._refs.initStatus.textContent = msg;
+      this._refs.initStatus.className = cls;
+    }
     if (this._refs.status) {
       this._refs.status.textContent = msg;
       this._refs.status.className = cls;
     }
-    if (this._refs.hdrStatus) {
+    if (this._refs.hdrStatus && !this.demoMode) {
       const hdrText = kind === 'connected' ? 'Connected' : (kind === 'demo' ? 'Demo' : (kind === 'error' ? 'Error' : (kind === 'warn' ? 'Warning' : 'Offline')));
       this._refs.hdrStatus.textContent = hdrText;
       this._refs.hdrStatus.className = cls;
@@ -496,10 +518,12 @@ export class Dashboard {
         r.settingsView.hidden = false;
       });
     }
-    if (r.settingsCloseBtn && r.settingsView && r.mainView) {
+    if (r.settingsCloseBtn && r.settingsView) {
       r.settingsCloseBtn.addEventListener('click', () => {
         r.settingsView.hidden = true;
-        r.mainView.hidden = false;
+        const isActive = this.demoMode || !!(this.ble && this.ble.connected);
+        if (r.mainView) r.mainView.hidden = !isActive;
+        if (r.connectView) r.connectView.hidden = isActive;
       });
     }
 
@@ -649,6 +673,14 @@ export class Dashboard {
       });
     }
 
+    // Initial connect screen buttons
+    if (r.initConnBtn) {
+      r.initConnBtn.addEventListener('click', () => this._toggleConnection());
+    }
+    if (r.initDemoBtn) {
+      r.initDemoBtn.addEventListener('click', () => this.setDemoMode(true));
+    }
+
     // Demo / connect toggle
     if (r.demoBtn) {
       r.demoBtn.addEventListener('click', () => {
@@ -660,7 +692,13 @@ export class Dashboard {
       r.connBtn.addEventListener('click', () => this._toggleConnection());
     }
     if (r.statusConnBtn) {
-      r.statusConnBtn.addEventListener('click', () => this._toggleConnection());
+      r.statusConnBtn.addEventListener('click', () => {
+        if (this.demoMode) {
+          this.setDemoMode(false);
+        } else {
+          this._toggleConnection();
+        }
+      });
     }
 
     // Accelerate / brake buttons for demo mode

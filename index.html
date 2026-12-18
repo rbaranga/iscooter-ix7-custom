@@ -10,8 +10,23 @@
 </head>
 <body>
   <div class="shell">
+    <!-- INITIAL CONNECT SCREEN -->
+    <section id="connectView" class="connectView" aria-label="Connect scooter">
+      <div class="connectCard">
+        <div class="connectHeader">
+          <h1 class="connectTitle">iX7 Pro</h1>
+          <p class="connectSub">Custom BLE Cockpit</p>
+        </div>
+        <div class="connectActions">
+          <button id="initConnBtn" class="initConnBtn" type="button">Connect</button>
+          <button id="initDemoBtn" class="initDemoBtn" type="button">Try Demo Mode</button>
+        </div>
+        <div id="initStatus" class="status">Offline</div>
+      </div>
+    </section>
+
     <!-- MAIN COCKPIT VIEW -->
-    <main id="mainView" class="mainView">
+    <main id="mainView" class="mainView" hidden>
       <div class="cockpitGrid">
         <!-- Top corner controls -->
         <div class="topBar">

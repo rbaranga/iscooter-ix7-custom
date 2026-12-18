@@ -57,6 +57,8 @@ function makeMockDomFromHtml() {
   const map = new Map();
   for (const id of ids) map.set(id, makeElement(id));
   map.get('infoPanel').hidden = true;
+  map.get('mainView').hidden = true;
+  map.get('settingsView').hidden = true;
   return {
     ids,
     map,
@@ -107,6 +109,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   const dash = new Dashboard({ el: doc });
   dash.init();
   for (const id of [
+    'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
     'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
     'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
     'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill',
@@ -119,7 +122,8 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   ]) {
     assert.ok(dash._refs[id], `missing cached ref #${id}`);
   }
-  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
   assert.equal(map.get('settingsView').hidden, true);
   assert.ok(map.get('infoPanel').hidden === true);
   map.get('menuBtn').dispatch('click');
@@ -254,21 +258,43 @@ test('Dashboard Demo mode wires Accel/Brake to Simulator with zero BLE calls', a
   sim.stop();
 });
 
-test('Dashboard Settings view open/close toggles #mainView and #settingsView', async () => {
+test('Dashboard Settings view open/close returns to #mainView when active or #connectView when offline', async () => {
   const { map, doc } = makeMockDomFromHtml();
-  const dash = new Dashboard({ el: doc });
+  const sim = new Simulator();
+  const dash = new Dashboard({ simulator: sim, el: doc });
   dash.init();
 
-  assert.equal(map.get('mainView').hidden, false);
+  // Offline initial state
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
   assert.equal(map.get('settingsView').hidden, true);
+
+  // Enter Demo mode -> #mainView active
+  dash.setDemoMode(true);
+  assert.equal(map.get('connectView').hidden, true);
+  assert.equal(map.get('mainView').hidden, false);
 
   await map.get('settingsBtn').dispatch('click');
   assert.equal(map.get('mainView').hidden, true);
   assert.equal(map.get('settingsView').hidden, false);
 
+  // Close settings while in Demo mode -> returns to #mainView
   await map.get('settingsCloseBtn').dispatch('click');
   assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('connectView').hidden, true);
   assert.equal(map.get('settingsView').hidden, true);
+
+  // Open settings, exit Demo mode while inside settings, then close -> returns to #connectView
+  await map.get('settingsBtn').dispatch('click');
+  assert.equal(map.get('settingsView').hidden, false);
+  await map.get('demoBtn').dispatch('click');
+  assert.equal(dash.demoMode, false);
+  assert.equal(map.get('settingsView').hidden, false);
+  await map.get('settingsCloseBtn').dispatch('click');
+  assert.equal(map.get('settingsView').hidden, true);
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('connectView').hidden, false);
+  sim.stop();
 });
 
 test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, battery, and top buttons', async () => {
@@ -358,9 +384,81 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills, #statusConnBtn, H-gate, gauge, batte
   assert.equal(ble.connected, false);
   assert.equal(map.get('hdrStatus').textContent, 'Offline');
 
-  // #statusConnBtn is ignored in demoMode
+  // #statusConnBtn exits demoMode back to #connectView
   dash.setDemoMode(true);
+  assert.equal(map.get('hdrStatus').textContent, 'Exit Demo');
+  assert.equal(map.get('statusDot').hidden, true);
   await map.get('statusConnBtn').dispatch('click');
   assert.equal(ble.connected, false);
-  dash.setDemoMode(false);
+  assert.equal(dash.demoMode, false);
+  assert.equal(map.get('statusDot').hidden, false);
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
+});
+
+test('Dashboard initial connect screen: #initDemoBtn enters/exits demo and #initConnBtn connects/disconnects BLE', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const sim = new Simulator();
+  const { transport } = makeBleTransport();
+  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+  const dash = new Dashboard({ ble, simulator: sim, el: doc });
+  dash.init();
+
+  // Initial state: #connectView visible, #mainView hidden
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('initStatus').textContent, 'Offline');
+
+  // #initDemoBtn activates Demo Mode
+  await map.get('initDemoBtn').dispatch('click');
+  assert.equal(dash.demoMode, true);
+  assert.equal(map.get('connectView').hidden, true);
+  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('hdrStatus').textContent, 'Exit Demo');
+  assert.equal(map.get('statusDot').hidden, true);
+
+  // _setStatus in demo mode does not overwrite 'Exit Demo'
+  dash._setStatus('Stop before changing speed limit', 'warn');
+  assert.equal(map.get('hdrStatus').textContent, 'Exit Demo');
+
+  // #statusConnBtn exits Demo Mode back to #connectView
+  await map.get('statusConnBtn').dispatch('click');
+  assert.equal(dash.demoMode, false);
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('statusDot').hidden, false);
+  assert.equal(map.get('hdrStatus').textContent, 'Offline');
+
+  // #initConnBtn connects BLE -> hides #connectView, shows #mainView
+  await map.get('initConnBtn').dispatch('click');
+  await tick();
+  assert.equal(ble.connected, true);
+  assert.equal(map.get('connectView').hidden, true);
+  assert.equal(map.get('mainView').hidden, false);
+  assert.equal(map.get('statusDot').hidden, false);
+  assert.equal(map.get('hdrStatus').textContent, 'Connected');
+
+  // Disconnecting via #statusConnBtn returns to #connectView
+  await map.get('statusConnBtn').dispatch('click');
+  assert.equal(ble.connected, false);
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('initStatus').textContent, 'Offline');
+
+  // BLE connect failure shows error in #initStatus and keeps #connectView visible
+  const failBle = new Ble({
+    transport: {
+      async scan() { throw new Error('User cancelled'); },
+      async connect() { throw new Error('unreachable'); },
+    },
+  });
+  const failDash = new Dashboard({ ble: failBle, el: doc });
+  failDash.init();
+  await map.get('initConnBtn').dispatch('click');
+  await tick();
+  assert.equal(map.get('connectView').hidden, false);
+  assert.equal(map.get('mainView').hidden, true);
+  assert.equal(map.get('initStatus').textContent, 'BLE error: User cancelled');
+  assert.equal(map.get('initStatus').className, 'status error');
+  sim.stop();
 });
