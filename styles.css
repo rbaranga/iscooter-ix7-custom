@@ -4,17 +4,17 @@
   --bg: #070b0f;
   --panel: #0e1720;
   --panelHi: #162430;
-  --border: rgba(105, 190, 215, 0.28);
   --text: #eef6fa;
   --muted: #8ca2b0;
-  --cyan: #00e5ff;
-  --mint: #00f59b;
-  --amber: #f5a623;
+  --tint: #00f5a0; /* 1WD green, 2WD red: drives the whole UI accent */
+  --tintRgb: 0, 245, 160;
+    --amber: #f5a623;
   --danger: #ff4d4d;
   --warn: #ffb300;
   --on: #00f59b;
   --off: #6c7f8c;
   --locked: #ff4d4d;
+  --driveTint: #00f5b8; /* 1WD green, 2WD red */
 }
 
 * { box-sizing: border-box; }
@@ -39,6 +39,7 @@ body {
 }
 
 .shell {
+  --border: rgba(var(--tintRgb), 0.28); /* declared here so it follows 2WD */
   width: 100%;
   max-width: 460px;
   min-height: 100dvh;
@@ -65,7 +66,7 @@ body {
   max-width: 340px;
   padding: 36px 24px 28px;
   border-radius: 22px;
-  border: 1px solid rgba(110, 195, 220, 0.28);
+  border: 1px solid rgba(var(--tintRgb), 0.28);
   background: linear-gradient(165deg, rgba(18, 34, 46, 0.86), rgba(9, 15, 22, 0.96));
   box-shadow: inset 0 1px 0 rgba(190, 240, 255, 0.1), 0 14px 36px rgba(0, 0, 0, 0.55);
   display: flex;
@@ -105,13 +106,13 @@ body {
   padding: 14px 24px;
   border: none;
   border-radius: 16px;
-  background: linear-gradient(135deg, var(--cyan), var(--mint));
+  background: linear-gradient(135deg, var(--tint), color-mix(in srgb, var(--tint) 70%, #fff));
   color: #031518;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.2px;
   cursor: pointer;
-  box-shadow: 0 0 24px rgba(0, 235, 195, 0.35);
+  box-shadow: 0 0 24px rgba(var(--tintRgb), 0.35);
   transition: transform 0.1s ease, opacity 0.15s ease, box-shadow 0.2s ease;
 }
 
@@ -164,8 +165,8 @@ body {
   position: absolute;
   inset: -8px -10px;
   background-image:
-    linear-gradient(to right, rgba(0, 229, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 229, 255, 0.055) 1px, transparent 1px);
+    linear-gradient(to right, rgba(var(--tintRgb), 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--tintRgb), 0.055) 1px, transparent 1px);
   background-size: 24px 24px;
   -webkit-mask-image: radial-gradient(ellipse at 50% 45%, #000 35%, transparent 80%);
   mask-image: radial-gradient(ellipse at 50% 45%, #000 35%, transparent 80%);
@@ -182,7 +183,7 @@ body {
 
 .gaugeStage {
   position: relative;
-  padding: 0 0 48px; /* room for the bottom corner buttons, below the arc end points */
+  padding: 0 0 48px; /* room for the bottom corner button row (44px + 4px nudge down) */
 }
 
 .topBar {
@@ -215,7 +216,7 @@ body {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(110, 195, 220, 0.35);
+  border: 1px solid rgba(var(--tintRgb), 0.35);
   background: radial-gradient(circle at 35% 30%, rgba(28, 46, 58, 0.9), rgba(9, 16, 22, 0.95));
   color: #a9c4d1;
   display: inline-flex;
@@ -223,7 +224,7 @@ body {
   justify-content: center;
   cursor: pointer;
   pointer-events: auto;
-  box-shadow: 0 0 14px rgba(0, 210, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 14px rgba(var(--tintRgb), 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, transform 0.1s ease;
 }
 
@@ -242,21 +243,21 @@ body {
 }
 
 .cruiseBtn.active {
-  border-color: var(--cyan);
-  color: var(--cyan);
-  box-shadow: 0 0 18px rgba(0, 229, 255, 0.48), inset 0 0 12px rgba(0, 229, 255, 0.18);
+  border-color: var(--tint);
+  color: var(--tint);
+  box-shadow: 0 0 18px rgba(var(--tintRgb), 0.48), inset 0 0 12px rgba(var(--tintRgb), 0.18);
 }
 
 .ebrakeBtn[data-ebrake="0"] {
-  border-color: rgba(110, 195, 220, 0.35);
+  border-color: rgba(var(--tintRgb), 0.35);
   color: #a9c4d1;
-  box-shadow: 0 0 14px rgba(0, 210, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 14px rgba(var(--tintRgb), 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .ebrakeBtn[data-ebrake="1"] {
   border-color: #00f5a0;
   color: #00f5a0;
-  box-shadow: 0 0 18px rgba(0, 245, 160, 0.45), inset 0 0 12px rgba(0, 245, 160, 0.18);
+  box-shadow: 0 0 18px rgba(var(--tintRgb), 0.45), inset 0 0 12px rgba(var(--tintRgb), 0.18);
 }
 
 .ebrakeBtn[data-ebrake="2"] {
@@ -280,7 +281,7 @@ body {
   padding: 0 4px;
   border-radius: 999px;
   background: #0d1720;
-  border: 1px solid rgba(110, 195, 220, 0.45);
+  border: 1px solid rgba(var(--tintRgb), 0.45);
   color: #d6eaf3;
   font-size: 10px;
   font-weight: 700;
@@ -323,7 +324,7 @@ body {
 }
 
 .gaugeTrack {
-  stroke: #172d35;
+  stroke: color-mix(in srgb, var(--tint) 14%, #0a1217);
   stroke-width: 9;
 }
 
@@ -333,28 +334,59 @@ body {
 }
 
 .gaugeInnerRing {
-  stroke: rgba(110, 200, 215, 0.35);
+  stroke: rgba(var(--tintRgb), 0.35);
   stroke-width: 1.5;
 }
 
 .tickMajor {
-  stroke: #8be5dc;
+  stroke: color-mix(in srgb, var(--tint) 55%, #e8fffb);
   stroke-width: 2;
   stroke-linecap: round;
 }
 
 .tickMinor {
-  stroke: rgba(145, 215, 215, 0.36);
+  stroke: rgba(var(--tintRgb), 0.36);
   stroke-width: 1.2;
 }
 
 .tickLabel {
-  fill: #cbe0ea;
+  fill: color-mix(in srgb, var(--driveTint) 30%, #cbe0ea);
   font-size: 11px;
   font-weight: 600;
   text-anchor: middle;
   dominant-baseline: central;
   font-variant-numeric: tabular-nums;
+}
+
+.tempBlock {
+  position: absolute;
+  left: 50%;
+  /* 13.6% = space below the stop-sign centre; 22px = half the sign; 8px = clear gap above it */
+  bottom: calc(13.6% + 30px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.tempRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 18px;
+}
+
+.tempRow .tempIconSlot { width: 18px; height: 18px; }
+
+.motorTempNum {
+  min-width: clamp(34px, 9vw, 52px); /* keeps the hot/cold icons where they were beside km/h */
+  text-align: center;
+  font-size: clamp(15px, 4.6vw, 21px);
+  font-weight: 700;
+  color: #cfe0ea;
+  line-height: 1;
 }
 
 .speedCenter {
@@ -369,11 +401,11 @@ body {
 }
 
 .speedVal {
-  font-size: clamp(44px, 15vw, 82px);
+  font-size: clamp(48px, 16.5vw, 90px); /* +10% */
   font-weight: 700;
   line-height: 1;
   letter-spacing: -1px;
-  color: #f6fbff;
+  color: color-mix(in srgb, var(--driveTint) 28%, #f6fbff);
   font-variant-numeric: tabular-nums;
 }
 
@@ -407,7 +439,7 @@ body {
   align-items: center;
   justify-content: center;
   color: #00d4ff;
-  filter: drop-shadow(0 0 6px rgba(0, 212, 255, 0.7));
+  filter: drop-shadow(0 0 6px rgba(var(--tintRgb), 0.7));
 }
 
 .tempColdIcon[hidden] {
@@ -417,10 +449,10 @@ body {
 .subSpeedTrack {
   width: clamp(80px, 26.7vw, 148px);
   height: clamp(7px, 2vw, 11px);
-  margin-top: clamp(10px, 2.8vw, 16px);
+  margin-top: 2px;
   border-radius: 999px;
   background: rgba(20, 35, 45, 0.92);
-  border: 1px solid rgba(90, 175, 200, 0.28);
+  border: 1px solid rgba(var(--tintRgb), 0.28);
   overflow: hidden;
 }
 
@@ -428,15 +460,7 @@ body {
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    #00d4ff 0%,
-    #00d4ff 12.5%,
-    #00f5a0 18.75%,
-    #00f5a0 75%,
-    #ff4444 81.25%,
-    #ff4444 100%
-  );
+  background: linear-gradient(90deg, #00d4ff 0%, #00f5a0 35%, #ffd21f 70%, #ff4444 100%);
   clip-path: inset(0 100% 0 0 round 999px);
   transition: clip-path 0.12s linear;
 }
@@ -470,33 +494,35 @@ body {
 /* Energy Flow Channel (between the bottom corner buttons, down to the battery capsule) */
 
 .flowRow {
-  --flowH: 82px; /* 44px row + 38px down to the capsule top edge */
-  height: 44px;
-  margin: -52px 52px 0; /* sits in the gauge stage bottom padding, between the corner buttons */
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  --flowH: 54px; /* 44px button row + 10px gap down to the capsule top edge */
+  height: 10px; /* standard 10px gap, same as .metricGrid */
+  margin: -8px 52px -8px; /* cancels the 8px grid gap on both sides */
   position: relative;
   pointer-events: none;
 }
 
 .energyFlow {
   position: absolute;
-  top: 0;
-  bottom: -38px;
+  top: -44px;
+  bottom: 0;
   left: 0;
   right: 0;
   z-index: 1;
   pointer-events: none;
 }
 
+/* Stop sign: centred between the 0 and max tick labels (y = 183 of the 28 11 264 199 viewBox) */
 .brakeStopSign {
-  position: relative;
+  position: absolute;
+  left: 50%;
+  top: 86.4%;
+  transform: translate(-50%, -50%);
   z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.6));
+  pointer-events: none;
 }
 
 .brakeStopSign[hidden] { display: none; }
@@ -530,8 +556,8 @@ body {
 .flowDot:nth-child(8) { --x: 75%; animation-delay: 0.7s; }
 
 .energyFlow[data-flow="consume"] .flowDot {
-  color: var(--cyan);
-  text-shadow: 0 0 6px var(--cyan), 0 0 12px rgba(0, 229, 255, 0.5);
+  color: #ff5a4d;
+  text-shadow: 0 0 6px #ff5a4d, 0 0 12px rgba(255, 90, 77, 0.5);
   animation: flowUp 2.2s linear infinite;
 }
 
@@ -589,7 +615,6 @@ body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
 }
 
 .batteryCapsule {
@@ -654,10 +679,11 @@ body {
 .batSeg.on:nth-child(22) { background: #00f59b; box-shadow: 0 0 8px rgba(0, 245, 155, 0.58); }
 
 .batteryPct {
-  min-width: 56px;
-  line-height: 24px;
+  min-width: 112px;
+  line-height: 44px; /* = button height, keeps it vertically centred between the buttons */
+  white-space: nowrap;
   text-align: center;
-  font-size: 20px;
+  font-size: 40px;
   font-weight: 700;
   color: #f6fbff;
   font-variant-numeric: tabular-nums;
@@ -672,10 +698,10 @@ body {
 }
 
 .metricCard {
-  min-height: 60px;
-  padding: 10px 14px;
+  min-height: 46px;
+  padding: 5px 10px;
   border-radius: 14px;
-  border: 1px solid rgba(110, 195, 220, 0.34);
+  border: 1px solid rgba(var(--tintRgb), 0.34);
   background: linear-gradient(155deg, rgba(22, 42, 54, 0.74), rgba(10, 18, 26, 0.94));
   box-shadow: inset 0 1px 0 rgba(190, 240, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.45);
   display: flex;
@@ -702,29 +728,41 @@ body {
 
 /* Demo Mode Pad */
 
-.demoPad {
-  display: flex;
-  gap: 10px;
+.gateRow {
+  position: relative;
 }
 
-.demoPad .btn {
-  flex: 1;
-  min-height: 52px;
-  font-size: 16px;
+.demoPad {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
 }
+
+/* 3:2 (height:width) pill, same outline style as the circle buttons */
+.demoBtn {
+  width: 44px;
+  height: 66px;
+  border-radius: 22px;
+}
+
+.demoBtn:active { border-color: var(--tint); color: var(--tint); }
+.demoBtn.brake:active { border-color: var(--danger); color: var(--danger); }
 
 /* Bottom H-Pattern Gearbox Card */
 
 .gearboxCard {
   margin-top: auto;
   border-radius: 18px;
-  padding: 14px;
-  border: 1px solid rgba(110, 185, 210, 0.3);
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--tintRgb), 0.3);
   background: linear-gradient(165deg, rgba(26, 36, 46, 0.9), rgba(11, 16, 22, 0.97));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
 }
 
 .gearboxTopRow {
@@ -734,34 +772,49 @@ body {
   gap: 8px;
 }
 
+/* A/M and 1WD/2WD: two-segment toggle pills; the highlight slides between segments */
 .segPill {
-  display: inline-flex;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(7, 12, 18, 0.88);
-  border: 1px solid rgba(110, 185, 210, 0.28);
+  border: 1px solid rgba(var(--tintRgb), 0.35);
+  background: radial-gradient(circle at 35% 30%, rgba(28, 46, 58, 0.9), rgba(9, 16, 22, 0.95));
+  box-shadow: 0 0 14px rgba(var(--tintRgb), 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
+.segPill::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  bottom: 3px;
+  width: calc((100% - 6px) / 2);
+  border-radius: 999px;
+  border: 1px solid var(--tint);
+  box-shadow: 0 0 18px rgba(var(--tintRgb), 0.48), inset 0 0 12px rgba(var(--tintRgb), 0.18);
+  transition: transform 0.22s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.segPill:has(.segBtn:last-child.active)::before { transform: translateX(100%); }
+
 .segBtn {
-  min-height: 44px;
+  position: relative;
   min-width: 52px;
+  height: 44px;
   padding: 0 12px;
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: #9bb1bf;
+  color: #a9c4d1;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.4px;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition: color 0.2s ease;
 }
 
-.segBtn.active {
-  background: linear-gradient(135deg, var(--cyan), var(--mint));
-  color: #031518;
-  box-shadow: 0 0 14px rgba(0, 235, 195, 0.45);
-}
+.segBtn.active { color: var(--tint); }
 
 /* Interactive H-Gate */
 
@@ -769,7 +822,7 @@ body {
   position: relative;
   width: 224px;
   height: 152px;
-  margin: 4px auto;
+  margin: 0 auto;
 }
 
 .hTrack {
@@ -837,8 +890,8 @@ body {
 .hGear3 { bottom: 4px; right: 0; }
 
 .hGear.active {
-  color: #20f2ff;
-  text-shadow: 0 0 16px rgba(32, 242, 255, 0.8);
+  color: var(--tint);
+  text-shadow: 0 0 16px rgba(var(--tintRgb), 0.8);
 }
 
 .shifterKnob {
@@ -887,7 +940,7 @@ body {
   min-height: 44px;
   padding: 0 12px 0 8px;
   border-radius: 999px;
-  border: 1px solid rgba(110, 185, 210, 0.18);
+  border: 1px solid rgba(var(--tintRgb), 0.18);
   background: rgba(8, 13, 18, 0.55);
   color: var(--text);
   display: inline-flex;
@@ -904,7 +957,7 @@ body {
   flex-shrink: 0;
 }
 
-.statusDot.connected { background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+.statusDot.connected { background: var(--on); box-shadow: 0 0 10px var(--on); }
 .statusDot.demo,
 .statusDot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
 .statusDot.error { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
@@ -957,14 +1010,18 @@ body {
 /* 2WD Red Theme Overrides */
 
 .shell.mode-2wd {
+  --tint: #ff4d4d;
+  --tintRgb: 255, 77, 77;
+  --driveTint: #ff5a5a;
   --accent: #ff4d4d;
   --accentHi: #ff6b6b;
 }
 
-.shell.mode-2wd .segBtn.active {
-  background: linear-gradient(135deg, #ff4d4d, #ff6b6b);
-  color: #1c0505;
-  box-shadow: 0 0 14px rgba(255, 77, 77, 0.5);
+.shell.mode-2wd .segBtn.active { color: #ff6b6b; }
+
+.shell.mode-2wd .segPill::before {
+  border-color: #ff4d4d;
+  box-shadow: 0 0 18px rgba(255, 77, 77, 0.48), inset 0 0 12px rgba(255, 77, 77, 0.18);
 }
 
 .shell.mode-2wd .hGear.active {
@@ -981,11 +1038,6 @@ body {
   border-color: #ff4d4d;
   color: #ff6b6b;
   box-shadow: 0 0 18px rgba(255, 77, 77, 0.48), inset 0 0 12px rgba(255, 77, 77, 0.18);
-}
-
-.shell.mode-2wd .energyFlow[data-flow="consume"] .flowDot {
-  color: #ff6b6b;
-  text-shadow: 0 0 6px #ff6b6b, 0 0 12px rgba(255, 77, 77, 0.5);
 }
 
 /* ---------------- Settings Screen ---------------- */
@@ -1076,7 +1128,7 @@ body {
   justify-content: space-between;
   font-size: 13px;
   padding: 5px 0;
-  border-bottom: 1px solid rgba(110, 185, 210, 0.16);
+  border-bottom: 1px solid rgba(var(--tintRgb), 0.16);
 }
 
 .infoText {
@@ -1099,11 +1151,11 @@ body {
   font-weight: 600;
   color: var(--text);
 }
-.chip.toggle { color: var(--mint); border-color: rgba(0, 245, 155, 0.45); }
+.chip.toggle { color: var(--tint); border-color: rgba(var(--tintRgb), 0.45); }
 
 .tile {
   background: rgba(7, 12, 18, 0.88);
-  border: 1px solid rgba(105, 190, 215, 0.2);
+  border: 1px solid rgba(var(--tintRgb), 0.2);
   border-radius: 10px;
   padding: 9px 8px;
   text-align: center;
@@ -1135,12 +1187,10 @@ body {
   gap: 6px;
 }
 .btnPrimary {
-  background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(0, 245, 155, 0.22));
-  border-color: rgba(0, 245, 155, 0.55);
+  background: linear-gradient(135deg, rgba(var(--tintRgb), 0.22), rgba(var(--tintRgb), 0.22));
+  border-color: rgba(var(--tintRgb), 0.55);
 }
-.btn:active { opacity: 0.85; border-color: var(--cyan); }
-.btn.accel:active { background: var(--on); border-color: var(--on); color: #000; }
-.btn.brake:active { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:active { opacity: 0.85; border-color: var(--tint); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .status {
@@ -1183,7 +1233,7 @@ footer.bar {
   font-weight: 600;
 }
 
-.limitVal { color: var(--cyan); font-variant-numeric: tabular-nums; }
+.limitVal { color: var(--tint); font-variant-numeric: tabular-nums; }
 
 .limitSlider {
   -webkit-appearance: none;
@@ -1198,15 +1248,15 @@ footer.bar {
 .limitSlider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: #172d35;
-  border: 1px solid rgba(90, 175, 200, 0.28);
+  background: color-mix(in srgb, var(--tint) 14%, #0a1217);
+  border: 1px solid rgba(var(--tintRgb), 0.28);
 }
 
 .limitSlider::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: #172d35;
-  border: 1px solid rgba(90, 175, 200, 0.28);
+  background: color-mix(in srgb, var(--tint) 14%, #0a1217);
+  border: 1px solid rgba(var(--tintRgb), 0.28);
 }
 
 .limitSlider::-webkit-slider-thumb {
@@ -1217,8 +1267,8 @@ footer.bar {
   margin-top: -10px;
   border-radius: 50%;
   border: 2px solid #0d1720;
-  background: var(--mint);
-  box-shadow: 0 0 10px rgba(0, 245, 155, 0.55);
+  background: var(--tint);
+  box-shadow: 0 0 10px rgba(var(--tintRgb), 0.55);
 }
 
 .limitSlider::-moz-range-thumb {
@@ -1226,6 +1276,6 @@ footer.bar {
   height: 24px;
   border-radius: 50%;
   border: 2px solid #0d1720;
-  background: var(--mint);
-  box-shadow: 0 0 10px rgba(0, 245, 155, 0.55);
+  background: var(--tint);
+  box-shadow: 0 0 10px rgba(var(--tintRgb), 0.55);
 }

@@ -186,7 +186,7 @@ export class Simulator {
   _currentPower() {
     if (this.accelerating && !this.braking) {
       if (this.speed <= 0) return 0;
-      return Math.round((this.speed / 20) ** 2 * (this.gear + 1) * 200);
+      return Math.round((this.speed / 20) ** 2 * (this.gear + 1) * 200 * (this.driveMode ? 2 : 1)); // max 800 W 1WD, 1600 W 2WD
     }
     if (!this.braking && this.cruise && this.speed > 0 && this.speed >= this.targetSpeed - 0.05) {
       return Math.round((this.speed / 20) ** 2 * 120);

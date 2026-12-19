@@ -178,9 +178,9 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
 
   assert.equal(map.get('speed').textContent, '6.2');
   assert.equal(map.get('speedUnit').textContent, 'mph');
-  assert.equal(map.get('gearKmh').textContent, '10 km/h');
+  assert.equal(map.get('gearKmh').textContent, '6 mph');
   assert.equal(map.get('motorTemp').textContent, '11 °C');
-  assert.equal(map.get('odo').textContent, '19 km');
+  assert.equal(map.get('odo').textContent, '12 mi');
   assert.equal(map.get('brake').className, 'val on');
   assert.equal(map.get('modeBadge').textContent, 'Open (BLE)');
   assert.ok(map.get('versions').textContent.includes('1.01'));
@@ -227,7 +227,7 @@ test('Dashboard blocks 0x36 speedLimit while moving and bounds to 0x62 min/max',
 
   // Out of 0x62 bounds [6..20] rejected
   dash._lastTelemetry.speed = 0;
-  assert.equal(dash.applySpeedLimit(25), false);
+  assert.equal(dash.applySpeedLimit(61), false);
   assert.equal(dash.applySpeedLimit(4), false);
   assert.equal(writes.filter((w) => w[2] === 0x36).length, 0);
 
@@ -761,15 +761,15 @@ test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/bra
   await ble.disconnect();
 });
 
-test('Dashboard Demo Mode #cruiseBtn toggle, #ebrakeBtn data-ebrake cycle, and flanking temp icons in .speedUnitRow', async () => {
+test('Dashboard Demo Mode #cruiseBtn toggle, #ebrakeBtn data-ebrake cycle, and temp icons flanking #motorTempNum in .tempRow', async () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
   assert.equal(html.includes('tempIconsRow'), false, 'separate .tempIconsRow must be removed');
-  const unitRowMatch = html.match(/<div class="speedUnitRow">([\s\S]*)<\/div>\s*<div class="subSpeedTrack"/);
-  assert.ok(unitRowMatch, '.speedUnitRow must precede .subSpeedTrack');
-  const coldIdx = unitRowMatch[1].indexOf('id="tempColdIcon"');
-  const unitIdx = unitRowMatch[1].indexOf('id="speedUnit"');
-  const warnIdx = unitRowMatch[1].indexOf('id="tempWarnIcon"');
-  assert.ok(coldIdx >= 0 && unitIdx > coldIdx && warnIdx > unitIdx, '#tempColdIcon left and #tempWarnIcon right of #speedUnit');
+  const rowMatch = html.match(/<div class="tempRow">([\s\S]*?)<div class="subSpeedTrack"/);
+  assert.ok(rowMatch, '.tempRow must precede .subSpeedTrack');
+  const coldIdx = rowMatch[1].indexOf('id="tempColdIcon"');
+  const numIdx = rowMatch[1].indexOf('id="motorTempNum"');
+  const warnIdx = rowMatch[1].indexOf('id="tempWarnIcon"');
+  assert.ok(coldIdx >= 0 && numIdx > coldIdx && warnIdx > numIdx, '#motorTempNum between #tempColdIcon and #tempWarnIcon');
 
   const { map, doc } = makeMockDomFromHtml();
   const sim = new Simulator();
@@ -833,12 +833,13 @@ test('Dashboard compact gaugeStage wraps corner bars and overlays speedometer wi
   assert.doesNotMatch(css.match(/\.gaugeSvg\s*\{[^}]*\}/)[0], /max-width:\s*340px/);
   assert.equal(css.includes('.ebrakeBtn.braking'), false);
   assert.ok(botIdx > 0 && stageHtml.slice(botIdx).includes('id="cruiseBtn"') && stageHtml.slice(botIdx).includes('id="ebrakeBtn"'), '#cruiseBtn/#ebrakeBtn stay in .bottomGaugeBar');
-  assert.match(css, /\.flowRow\s*\{[^}]*height:\s*44px;/);
+  assert.match(css, /\.flowRow\s*\{[^}]*height:\s*10px;/);
 });
 
 test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline)', async () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
-  assert.match(html, /<div class="flowRow">\s*<div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">[\s\S]*?<span id="brakeStopSign" class="brakeStopSign" hidden/);
+  assert.match(html, /<div class="flowRow">\s*<div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">/);
+  assert.match(html, /<section class="gaugeWrap"[\s\S]*id="brakeStopSign"[\s\S]*class="speedCenter"/);
   const dots = html.match(/<span class="flowDot">e<sup>−<\/sup><\/span>/g) || [];
   assert.ok(dots.length >= 6, 'flow particles must be electron glyphs e⁻ (>= 6)');
   assert.equal((html.match(/class="flowDot"/g) || []).length, dots.length);
@@ -964,7 +965,7 @@ test('Dashboard #limitSlider syncs bounds on 0x62, applies on change, blocks whi
   await tick();
   const slider = map.get('limitSlider');
   assert.equal(slider.min, '8');
-  assert.equal(slider.max, '25');
+  assert.equal(slider.max, '60');
   assert.equal(slider.value, String(dash.speedLimit));
 
   const send20 = async (speedKmh, limit) => {
@@ -993,13 +994,62 @@ test('Dashboard #limitSlider syncs bounds on 0x62, applies on change, blocks whi
   await ble.disconnect();
 });
 
-test('Dashboard Settings markup: stop sign in .flowRow, slider, only unit + limit controls', () => {
+test('Dashboard speed limit above board max: kept if board reports it, else snaps back to board max', async () => {
+  for (const accepted of [true, false]) {
+    const { map, doc } = makeMockDomFromHtml();
+    const { transport, notify, writes } = makeBleTransport();
+    const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
+    const dash = new Dashboard({ ble, el: doc });
+    dash.limitVerifyMs = 20;
+    dash.init();
+    await map.get('statusConnBtn').dispatch('click');
+    await tick();
+    notify(buildFrame(0x62, 0x04, new Uint8Array([6, 20])));
+    dash._lastTelemetry = {
+      lights: 0, brake: false, locked: false, battery: 90, speed: 0, speedLimit: 20, speedMode: 0,
+      unit: 0, twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21,
+      meter: 0x20, controller: 0x20, country: 3, meterSupplier: 3,
+    };
+    const slider = map.get('limitSlider');
+    slider.value = '35';
+    await slider.dispatch('change');
+    assert.ok(writes.find((w) => w[2] === 0x36 && w[5] === 35), 'tries the higher value');
+    if (accepted) dash._lastTelemetry.speedLimit = 35;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(dash.speedLimit, accepted ? 35 : 20);
+    assert.equal(slider.value, accepted ? '35' : '20');
+    await ble.disconnect();
+  }
+});
+
+test('Dashboard unit toggle switches speed, distance, limit and gauge labels', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const sim = new Simulator();
+  const dash = new Dashboard({ simulator: sim, el: doc });
+  dash.init();
+  await map.get('initDemoBtn').dispatch('click');
+  sim.speed = 10;
+  sim.step(0);
+  await map.get('unitBtn').dispatch('click');
+  assert.equal(map.get('speedUnit').textContent, 'mph');
+  assert.equal(map.get('unitBtn').textContent, 'Speed Unit: mph');
+  assert.equal(map.get('speedLimit').textContent, '12 mph');
+  assert.ok(map.get('odo').textContent.endsWith(' mi'));
+  sim.stop();
+});
+
+test('Dashboard init screen hides status unless error/warn', () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
-  assert.match(html, /<div class="flowRow">[\s\S]*id="energyFlow"[\s\S]*id="brakeStopSign"/);
+  assert.match(html, /<div id="initStatus" class="status" hidden>/);
+});
+
+test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + limit controls', () => {
+  const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+  assert.match(html, /<section class="gaugeWrap"[\s\S]*id="brakeStopSign"/);
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v11'"));
+  assert.ok(sw.includes("'ix7pro-de-v12'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {

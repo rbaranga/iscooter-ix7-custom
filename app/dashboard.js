@@ -19,6 +19,20 @@ const H_GATE_COORDS = [
   { x: 45, y: 45 },   // 3: Gear 4 (bottom-right)
 ];
 const SHIFTER_ANIM_MS = 220;
+// Temperature gauge gradient stops (must match .subSpeedFill in styles.css): [% of 0-80 °C, r, g, b]
+const TEMP_STOPS = [[0, 0, 212, 255], [35, 0, 245, 160], [70, 255, 210, 31], [100, 255, 68, 68]];
+
+function tempColor(pct) {
+  let k = 1;
+  while (k < TEMP_STOPS.length - 1 && pct > TEMP_STOPS[k][0]) k++;
+  const [p0, ...a] = TEMP_STOPS[k - 1];
+  const [p1, ...b] = TEMP_STOPS[k];
+  const t = Math.max(0, Math.min(1, (pct - p0) / (p1 - p0)));
+  return `rgb(${a.map((v, n) => Math.round(v + (b[n] - v) * t)).join(',')})`;
+}
+const KMH_TO_MPH = 0.621371;
+const LIMIT_SLIDER_MAX = 60;   // km/h; the board may refuse values above its own 0x62 max
+const LIMIT_VERIFY_MS = 1500;  // wait for the board to report the limit after a write
 
 function fmtVer(v) {
   return `${v >>> 5}.${String(v & 0x1f).padStart(2, '0')}`;
@@ -39,6 +53,8 @@ export class Dashboard {
     this.braking = false;
     this.driveMode = 0;
     this.unit = 0;
+    this._unitUserSet = false;
+    this.limitVerifyMs = LIMIT_VERIFY_MS;
     this.speedLimit = 20;
     this.speedLimitBounds = { min: 6, max: 20 };
 
@@ -48,7 +64,7 @@ export class Dashboard {
     this._unsubConn = null;
     this._lastTelemetry = null;
     this._lastExtended = null;
-    this._lastGaugeMax = 20;
+    this._lastGaugeKey = null;
     this._shifterPos = null;
     this._shifterTargetGear = null;
     this._shifterRaf = null;
@@ -191,7 +207,7 @@ export class Dashboard {
   _effectiveMaxSpeed(t) {
     const boundsMax = this.speedLimitBounds.max > 0 ? this.speedLimitBounds.max : 20;
     if (t && t.speedLimit > 0) {
-      return Math.min(t.speedLimit, boundsMax);
+      return t.speedLimit;
     }
     return this.speedLimit > 0 ? Math.min(this.speedLimit, boundsMax) : boundsMax;
   }
@@ -206,7 +222,7 @@ export class Dashboard {
     this.ebrakeLevel = telemetry.ebrake;
     this.braking = !!telemetry.brake;
     this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
-    this.unit = telemetry.unit;
+    if (!this._unitUserSet) this.unit = telemetry.unit;
     this.speedLimit = telemetry.speedLimit;
 
     this.headlightOn = (telemetry.lights & 0x18) !== 0;
@@ -234,20 +250,24 @@ export class Dashboard {
     const r = this._refs;
 
     // Speed: large tabular numerals respecting unit (0=km/h, 1=mph)
-    const speedDisp = t.unit === 1 ? (t.speed * 0.621371).toFixed(1) : t.speed.toFixed(1);
+    const { f, speedLabel, distLabel } = this._unitInfo();
+    const speedDisp = (t.speed * f).toFixed(1);
     if (r.speed) r.speed.textContent = speedDisp;
-    if (r.speedUnit) r.speedUnit.textContent = t.unit === 1 ? 'mph' : 'km/h';
+    if (r.speedUnit) r.speedUnit.textContent = speedLabel;
 
     // Speedometer arc, ticks, and sub-speed pill bar
     const reportedMax = this._effectiveMaxSpeed(t);
     const maxScale = Math.max(1, reportedMax);
-    if (maxScale !== this._lastGaugeMax && r.speedTicks) {
-      this._lastGaugeMax = maxScale;
-      r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale);
+    const gaugeKey = `${maxScale}|${this.unit}`;
+    if (gaugeKey !== this._lastGaugeKey && r.speedTicks) {
+      this._lastGaugeKey = gaugeKey;
+      r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale * f);
     }
     const arcRatio = Math.max(0, Math.min(1, t.speed / maxScale));
     const dashOffset = (100 * (1 - arcRatio)).toFixed(1);
     if (r.speedArc) {
+      // zero-length dash still paints a round cap at the arc end (looked like 20 km/h); hide at 0
+      r.speedArc.setAttribute?.('opacity', arcRatio > 0 ? '1' : '0');
       if (r.speedArc.style) r.speedArc.style.strokeDashoffset = dashOffset;
       if (typeof r.speedArc.setAttribute === 'function') {
         r.speedArc.setAttribute('stroke-dashoffset', dashOffset);
@@ -263,6 +283,7 @@ export class Dashboard {
       r.subSpeedFill.setAttribute?.('data-temp', String(Math.round(temp)));
       r.subSpeedFill.setAttribute?.('data-pct', tempPct.toFixed(1));
     }
+    if (r.motorTempNum) r.motorTempNum.textContent = hasTemp ? `${Math.round(temp)}°` : '';
     if (r.tempColdIcon) r.tempColdIcon.hidden = !(hasTemp && temp < 10);
     if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(hasTemp && temp > 80);
 
@@ -271,7 +292,7 @@ export class Dashboard {
     if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[t.speedMode] ?? '—';
     if (r.gearKmh) {
       const baseKmh = GEAR_KMH[t.speedMode];
-      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * (reportedMax / 20))} km/h` : '—';
+      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * (reportedMax / 20) * f)} ${speedLabel}` : '—';
     }
 
     this._setHGateGear(t.speedMode);
@@ -288,15 +309,18 @@ export class Dashboard {
     if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
 
     // Battery / segmented bar / voltage / current / power
-    if (r.battery) r.battery.textContent = `${t.battery} %`;
+    if (r.battery) {
+      r.battery.textContent = `${t.battery} %`;
+      if (r.battery.style) r.battery.style.color = tempColor(tempPct); // same colour as the temperature gauge tip
+    }
     this._renderBatterySegments(t.battery);
     if (r.voltage) r.voltage.textContent = ext ? ext.voltage.toFixed(2) + ' V' : '— V';
     if (r.current) r.current.textContent = ext ? ext.current.toFixed(2) + ' A' : '— A';
     if (r.power) r.power.textContent = ext ? ext.power.toFixed(1) + ' W' : '— W';
 
     // Trip / ODO / Motor temp (from 0x21)
-    if (r.trip) r.trip.textContent = ext ? ext.trip.toFixed(1) + ' km' : '— km';
-    if (r.odo) r.odo.textContent = ext ? ext.odo + ' km' : '— km';
+    if (r.trip) r.trip.textContent = ext ? (ext.trip * f).toFixed(1) + ` ${distLabel}` : `— ${distLabel}`;
+    if (r.odo) r.odo.textContent = ext ? Math.round(ext.odo * f) + ` ${distLabel}` : `— ${distLabel}`;
     if (r.motorTemp) r.motorTemp.textContent = ext && ext.motorTemp !== undefined ? Math.round(ext.motorTemp) + ' °C' : '— °C';
 
     // Brake lever (preserve .val)
@@ -326,9 +350,9 @@ export class Dashboard {
     // E-brake / Drive / Unit / Speed limit / ZeroStart
     if (r.ebrake) r.ebrake.textContent = EBRAKE_LABELS[t.ebrake] ?? '—';
     if (r.drive) r.drive.textContent = t.twoWheelDrive ? '2WD' : '1WD';
-    if (r.unitSel) r.unitSel.textContent = t.unit === 1 ? 'mph' : 'km/h';
-    if (r.speedLimit) r.speedLimit.textContent = t.speedLimit + ' km/h';
-    if (r.unitBtn) r.unitBtn.textContent = `Speed Unit: ${t.unit === 1 ? 'mph' : 'km/h'}`;
+    if (r.unitSel) r.unitSel.textContent = speedLabel;
+    if (r.speedLimit) r.speedLimit.textContent = `${Math.round(t.speedLimit * f)} ${speedLabel}`;
+    if (r.unitBtn) r.unitBtn.textContent = `Speed Unit: ${speedLabel}`;
     this._syncLimitSlider(reportedMax);
     if (r.brakeStopSign) r.brakeStopSign.hidden = !this.braking;
     if (r.zeroStart) r.zeroStart.textContent = t.zeroStart ? 'off (kick)' : 'on';
@@ -345,11 +369,21 @@ export class Dashboard {
   _syncLimitSlider(effectiveLimit) {
     const s = this._refs.limitSlider;
     if (!s || this._limitDragging) return;
-    const { min, max } = this.speedLimitBounds;
+    const { min } = this.speedLimitBounds;
     s.min = String(min);
-    s.max = String(max);
+    s.max = String(LIMIT_SLIDER_MAX);
     s.value = String(effectiveLimit);
-    if (this._refs.limitSliderVal) this._refs.limitSliderVal.textContent = `${effectiveLimit} km/h`;
+    this._showLimitVal(effectiveLimit);
+  }
+
+  _showLimitVal(kmh) {
+    const { f, speedLabel } = this._unitInfo();
+    if (this._refs.limitSliderVal) this._refs.limitSliderVal.textContent = `${Math.round(kmh * f)} ${speedLabel}`;
+  }
+
+  _unitInfo() {
+    const mph = this.unit === 1;
+    return { f: mph ? KMH_TO_MPH : 1, speedLabel: mph ? 'mph' : 'km/h', distLabel: mph ? 'mi' : 'km' };
   }
 
   _updateModeBadge() {
@@ -550,7 +584,7 @@ export class Dashboard {
     const ids = [
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
-      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow', 'brakeStopSign',
+      'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'motorTempNum', 'energyFlow', 'brakeStopSign',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
@@ -614,6 +648,7 @@ export class Dashboard {
     if (this._refs.initStatus) {
       this._refs.initStatus.textContent = msg;
       this._refs.initStatus.className = cls;
+      this._refs.initStatus.hidden = !(kind === 'error' || kind === 'warn'); // "Offline" adds nothing here
     }
     if (this._refs.status) {
       this._refs.status.textContent = msg;
@@ -641,15 +676,30 @@ export class Dashboard {
     }
 
     const { min, max } = this.speedLimitBounds;
-    if (!Number.isInteger(value) || value < min || value > max) {
-      this._setStatus(`Speed limit must be ${min}-${max} km/h`, 'warn');
+    if (!Number.isInteger(value) || value < min || value > LIMIT_SLIDER_MAX) {
+      this._setStatus(`Speed limit must be ${min}-${LIMIT_SLIDER_MAX} km/h`, 'warn');
       return false;
     }
 
     this.speedLimit = value;
     this._sendControl(controls.speedLimit(value));
     if (this.demoMode && this.simulator) this.simulator.setSpeedLimit(value);
+    // Above the board's own max: try it, then check what the board really uses.
+    if (value > max && !this.demoMode) this._verifyLimitLater(value);
     return true;
+  }
+
+  _verifyLimitLater(value) {
+    this._sendControl(controls.query(0x62));
+    clearTimeout(this._limitVerifyTimer);
+    this._limitVerifyTimer = setTimeout(() => {
+      if (this._lastTelemetry && this._lastTelemetry.speedLimit === value) return; // accepted
+      const snap = this.speedLimitBounds.max;
+      this.speedLimit = snap;
+      this._sendControl(controls.speedLimit(snap));
+      this._syncLimitSlider(snap);
+      this._setStatus(`Board refused ${value} km/h — limit ${snap} km/h`, 'warn');
+    }, this.limitVerifyMs);
   }
 
   // ------------------------------------------------------------------ controls wiring
@@ -749,7 +799,9 @@ export class Dashboard {
     if (r.unitBtn) {
       r.unitBtn.addEventListener('click', () => {
         this.unit = this.unit === 0 ? 1 : 0;
+        this._unitUserSet = true;
         this._sendControl(controls.unit(this.unit));
+        if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
       });
     }
 
@@ -766,14 +818,14 @@ export class Dashboard {
     if (r.limitSlider) {
       r.limitSlider.addEventListener('input', () => {
         this._limitDragging = true;
-        if (r.limitSliderVal) r.limitSliderVal.textContent = `${r.limitSlider.value} km/h`;
+        this._showLimitVal(Number(r.limitSlider.value));
       });
       r.limitSlider.addEventListener('change', () => {
         this._limitDragging = false;
         const ok = this.applySpeedLimit(parseInt(r.limitSlider.value, 10));
         if (ok === false) {
           r.limitSlider.value = String(this.speedLimit);
-          if (r.limitSliderVal) r.limitSliderVal.textContent = `${this.speedLimit} km/h`;
+          this._showLimitVal(this.speedLimit);
         }
       });
     }
