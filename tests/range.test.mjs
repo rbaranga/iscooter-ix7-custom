@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { estimateRange, makeConsumption, tempFactor, plausibleAmbient } from '../app/range.js';
 
-test('estimateRange: defaults before 3 km, measured Wh/km after (iX4 formula, 720 Wh x 0.9)', () => {
+test('estimateRange: defaults before 1 km, measured Wh/km after (iX4 formula, 720 Wh x 0.9)', () => {
   const d = estimateRange({ soc: 100, gear: 3 });
   assert.equal(d.known, false);
   assert.ok(Math.abs(d.mid - 648 / 24) < 1e-9);
   assert.ok(Math.abs(d.hi / d.mid - 1.12) < 1e-9);
-  const m = estimateRange({ soc: 87, whKm: 17.5, measuredKm: 5 });
+  const m = estimateRange({ soc: 87, whKm: 17.5, measuredKm: 1 });
   assert.equal(m.known, true);
   assert.ok(Math.abs(m.mid - (0.87 * 648) / 17.5) < 1e-9); // 32.2 km, as in the iX4 tests
   assert.equal(estimateRange({ soc: null }), null);
@@ -36,4 +36,9 @@ test('temperature curve (iX4 values) and plausibility of the motor reading', () 
   const cold = estimateRange({ soc: 100, gear: 3, temp: 0 });
   const mild = estimateRange({ soc: 100, gear: 3, temp: 20 });
   assert.ok(Math.abs(cold.mid / mild.mid - 0.85) < 1e-9);
+});
+
+test('learned Wh/km is used from 1 km, not before', () => {
+  assert.equal(estimateRange({ soc: 50, whKm: 20, measuredKm: 0.9 }).known, false);
+  assert.equal(estimateRange({ soc: 50, whKm: 20, measuredKm: 1 }).known, true);
 });

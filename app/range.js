@@ -1,14 +1,15 @@
 // Range estimate, after Niz0m/iscooter-ix4-custom (MIT, app/calc.js): remaining Wh / Wh per km.
 //   km = SoC% x 720 Wh x 0.90 usable / Wh per km      shown as +-7 % (measured) or +-12 % (default)
 // Wh per km is a rolling average of power x time / distance from the scooter's own 0x21 readings,
-// forgetting exponentially over ~10 km. It is used once 3 km are measured; before that a per-gear default.
+// forgetting exponentially over ~10 km. It is used once 1 km is measured; before that a per-gear default.
 // Temperature: capacity delivered by the cells, from the iX4 app's curve. The temperature is the motor
 // temperature at connect time (a cold motor is close to the outside temperature). The tyre-pressure
 // factor of the iX4 app is not ported (no pressure input).
 
 const BATT_WH = 48 * 15; // iX7 Pro DE: DC 48 V, 15 Ah (manual)
+const MIN_KM = 1;      // measured distance before the learned Wh/km replaces the default (iX4 app: 3)
 const USABLE = 0.9;      // BMS cut-off and voltage sag at the end of discharge
-// Defaults per gear 0..3 before 3 km are measured; the first ride log gave 20-28 Wh/km at 6-20 km/h.
+// Defaults per gear 0..3 before 1 km is measured; the first ride log gave 20-28 Wh/km at 6-20 km/h.
 export const DEFAULT_WHKM = [14, 17, 21, 24];
 
 // Capacity vs temperature (NMC cells, ~0.5 C): ~100 % at 20-25 C, 85 % at 0 C, 71 % at -10 C, 55 % at -20 C.
@@ -33,7 +34,7 @@ export const plausibleAmbient = (t) => typeof t === 'number' && t >= AMBIENT_MIN
 
 export function estimateRange({ soc, whKm, measuredKm = 0, gear = 3, temp }) {
   if (soc == null) return null;
-  const known = measuredKm >= 3 && whKm > 3;
+  const known = measuredKm >= MIN_KM && whKm > 3;
   const wh = (soc / 100) * BATT_WH * USABLE * tempFactor(temp);
   const mid = wh / (known ? whKm : (DEFAULT_WHKM[gear] ?? 21));
   const spread = known ? 0.07 : 0.12;
