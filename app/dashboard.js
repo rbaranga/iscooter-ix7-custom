@@ -2,6 +2,7 @@
 // Renders parsed telemetry to the DOM and wires UI controls to BLE (connected
 // mode) or Simulator (demo mode). All BLE opcodes per controls.js / spec R6/R12.
 
+import { APP_VERSION } from './version.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
@@ -105,7 +106,10 @@ export class Dashboard {
     if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
     this._wireControls();
     this._wireDebug();
+    if (this._refs.appVersion) this._refs.appVersion.textContent = APP_VERSION;
     this._wireFit();
+    this._wireViewport();
+    this._wireHistory();
     this._setHGateGear(this.gearbox.gear);
     this._updateDrivePills();
     this._updateTopButtons();
@@ -422,9 +426,11 @@ export class Dashboard {
     // Versions + footer summary
     const countryLabel = COUNTRY_LABELS[t.country] ?? String(t.country);
     const supplierLabel = SUPPLIER_LABELS[t.meterSupplier] ?? String(t.meterSupplier);
-    if (r.versions) {
-      r.versions.textContent = `proto ${fmtVer(t.protocol)} / meter ${fmtVer(t.meter)} / ctrl ${fmtVer(t.controller)} / ${countryLabel} / ${supplierLabel}`;
-    }
+    if (r.fwProtocol) r.fwProtocol.textContent = fmtVer(t.protocol);
+    if (r.fwMeter) r.fwMeter.textContent = fmtVer(t.meter);
+    if (r.fwController) r.fwController.textContent = fmtVer(t.controller);
+    if (r.fwCountry) r.fwCountry.textContent = countryLabel;
+    if (r.fwSupplier) r.fwSupplier.textContent = supplierLabel;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
   }
 
@@ -650,7 +656,7 @@ export class Dashboard {
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
-      'speedLimit', 'zeroStart', 'versions', 'wakeLockStatus', 'limitBounds',
+      'speedLimit', 'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus', 'limitBounds',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
       'demoPad', 'infoPanel', 'limitSlider', 'limitSliderVal',
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
@@ -776,14 +782,15 @@ export class Dashboard {
       r.settingsBtn.addEventListener('click', () => {
         r.mainView.hidden = true;
         r.settingsView.hidden = false;
+        this._syncViewport();
+        // one history entry for Settings: the system Back button closes it (see _wireHistory)
+        try { history.pushState({ ix7: 'settings' }, ''); } catch { /* no history API */ }
       });
     }
     if (r.settingsCloseBtn && r.settingsView) {
       r.settingsCloseBtn.addEventListener('click', () => {
-        r.settingsView.hidden = true;
-        const isActive = this.demoMode || !!(this.ble && this.ble.connected);
-        if (r.mainView) r.mainView.hidden = !isActive;
-        if (r.connectView) r.connectView.hidden = isActive;
+        if (typeof history !== 'undefined' && history.state && history.state.ix7 === 'settings') history.back();
+        else this._closeSettings();
       });
     }
 
@@ -932,6 +939,64 @@ export class Dashboard {
       r.brakeBtn.addEventListener('pointerup', this._onBrake);
       r.brakeBtn.addEventListener('pointerleave', this._onBrake);
     }
+  }
+
+  _closeSettings() {
+    const r = this._refs;
+    if (!r.settingsView || r.settingsView.hidden) return;
+    r.settingsView.hidden = true;
+    const isActive = this.demoMode || !!(this.ble && this.ble.connected);
+    if (r.mainView) r.mainView.hidden = !isActive;
+    if (r.connectView) r.connectView.hidden = isActive;
+    this._syncViewport();
+  }
+
+  // System Back: Settings -> main screen; main screen -> ask before leaving the app.
+  // History: [root] [app]; Settings adds [settings] on top.
+  _wireHistory() {
+    if (typeof history === 'undefined' || typeof window === 'undefined' || !window.addEventListener) return;
+    try {
+      history.replaceState({ ix7: 'root' }, '');
+      history.pushState({ ix7: 'app' }, '');
+    } catch { return; }
+    window.addEventListener('popstate', (e) => {
+      const kind = e.state && e.state.ix7;
+      const r = this._refs;
+      if (kind === 'root') {
+        const ok = typeof confirm === 'function' ? confirm('Exit the app?') : true;
+        if (ok) { history.back(); return; }
+        history.pushState({ ix7: 'app' }, '');
+      } else if (r.settingsView && !r.settingsView.hidden) {
+        this._closeSettings();
+      }
+    });
+  }
+
+  // The visible height is sometimes stale after start / view switches in the installed app
+  // (100dvh too tall, bottom buttons cut off until a rotation). Pin it to the real inner height.
+  _syncViewport() {
+    if (typeof document === 'undefined' || !document.documentElement || typeof window === 'undefined') return;
+    const apply = () => {
+      const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      if (h > 0) document.documentElement.style.setProperty('--appH', `${Math.round(h)}px`);
+    };
+    apply();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+    setTimeout(apply, 300);
+  }
+
+  _wireViewport() {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    const sync = () => this._syncViewport();
+    window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
+    window.addEventListener('pageshow', sync);
+    window.addEventListener('focus', sync);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', sync);
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+    }
+    sync();
   }
 
   // Portrait: shrink the H-gate (zoom) when the gearbox card is shorter than the gate,

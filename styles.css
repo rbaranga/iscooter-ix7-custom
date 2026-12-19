@@ -151,7 +151,7 @@ body {
   gap: 8px;
   /* The installed app can draw under the status/gesture bars: keep clear of them */
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  height: 100dvh; /* portrait: exactly one screen, the gearbox shrinks to fit (see Dashboard._fitGate) */
+  height: var(--appH, 100dvh); /* portrait: exactly one screen, the gearbox shrinks to fit (see Dashboard._fitGate) */
 }
 
 .cockpitGrid {
@@ -1308,7 +1308,7 @@ footer.bar {
   .mainView {
     /* --gh = height of the speedometer SVG; everything on the left is sized from it.
        100dvh minus: 12px padding, 48px button row, 10px gap, 42px battery bar, 18px slack */
-    --gh: calc(100dvh - 130px);
+    --gh: calc(var(--appH, 100dvh) - 130px);
     height: auto;
     display: grid;
     grid-template-columns: calc(var(--gh) * 1.3266) minmax(0, 1fr); /* 264/199 = SVG aspect */
@@ -1373,7 +1373,7 @@ footer.bar {
 @media (orientation: portrait) {
   .mainView {
     /* gauge height: natural (width * 199/264) but capped so the rest of the cockpit (~480px) still fits */
-    --gh: min(calc((100vw - 16px) * 0.7538), max(180px, calc(100dvh - 480px)));
+    --gh: min(calc((100vw - 16px) * 0.7538), max(180px, calc(var(--appH, 100dvh) - 480px)));
   }
   .gaugeSvg { height: var(--gh); width: auto; margin: 0 auto; }
   .speedVal { font-size: calc(var(--gh) * 0.25); }

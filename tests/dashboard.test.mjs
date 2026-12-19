@@ -123,7 +123,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'brakeStopSign',
     'unitBtn', 'limitSlider', 'limitSliderVal', 'lockBtn',
     'accelBtn', 'brakeBtn', 'infoPanel',
-    'hdrStatus', 'appStatus', 'versions', 'speed', 'speedUnit', 'motorTemp',
+    'hdrStatus', 'appStatus', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'speed', 'speedUnit', 'motorTemp',
   ]) {
     assert.ok(dash._refs[id], `missing cached ref #${id}`);
   }
@@ -131,7 +131,6 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
   assert.equal(map.get('mainView').hidden, true);
   assert.equal(map.get('settingsView').hidden, true);
   assert.equal(map.get('infoPanel').hidden, false);
-  assert.equal(map.get('versions').hidden, false);
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
   for (const gone of ['connBtn', 'demoBtn', 'gearboxBtn', 'driveBtn', 'menuBtn', 'limitBtn']) {
     assert.equal(html.includes(`id="${gone}"`), false, `#${gone} must be removed`);
@@ -183,9 +182,9 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
   assert.equal(map.get('odo').textContent, '12 mi');
   assert.equal(map.get('brake').className, 'val on');
   assert.equal(map.get('modeBadge').textContent, 'Open (BLE)');
-  assert.ok(map.get('versions').textContent.includes('1.01'));
-  assert.ok(map.get('versions').textContent.includes('DE'));
-  assert.ok(map.get('versions').textContent.includes('BSW'));
+  assert.ok(map.get('fwProtocol').textContent.includes('1.01'));
+  assert.ok(map.get('fwCountry').textContent.includes('DE'));
+  assert.ok(map.get('fwSupplier').textContent.includes('BSW'));
 
   // Open mode gearbox shifted 0 -> 1 at 10.0 km/h and sent 0x35 [1, 0] TYPE 0x02
   const gearWrite = writes.find((w) => w[2] === 0x35);
@@ -1049,7 +1048,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v15'"));
+  assert.ok(sw.includes("'ix7pro-de-v16'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
