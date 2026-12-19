@@ -479,6 +479,7 @@
     const sim = new Simulator();
     const dash = new Dashboard({ ble, simulator: sim });
     dash.init();
+    window.__ix7 = { ble, dash }; // handle for remote debugging (chrome://inspect)
 
     // Service worker registration (PWA offline)
     if ('serviceWorker' in navigator) {

@@ -635,3 +635,39 @@ test('cancelConnect() aborts a running connect', async () => {
   assert.equal(ble.connecting, false);
   assert.ok(disconnects >= 1);
 });
+
+test('pending gatt.connect() gets a second connect() call and the first settled one wins', async () => {
+  let calls = 0;
+  const device = {
+    addEventListener() { }, removeEventListener() { },
+    gatt: {
+      connected: false,
+      connect() { calls++; return calls === 1 ? new Promise(() => { }) : Promise.reject(new Error('stop here')); },
+      disconnect() { },
+    },
+  };
+  const ble = new Ble({ connectKickMs: 20, connectTimeoutMs: 500, connectRetryMs: 0, connectAttempts: 1 });
+  await assert.rejects(() => ble.connect(device), /stop here/);
+  assert.equal(calls, 2);
+});
+
+test('hanging startNotifications() times out and the connect is retried', async () => {
+  let starts = 0, disconnects = 0;
+  const char = {
+    addEventListener() { }, removeEventListener() { },
+    startNotifications() { starts++; return starts === 1 ? new Promise(() => { }) : Promise.resolve(); },
+    writeValueWithoutResponse: async () => { },
+  };
+  const service = { getCharacteristic: async () => char };
+  const server = { connected: true, getPrimaryService: async () => service, disconnect() { disconnects++; } };
+  const device = {
+    addEventListener() { }, removeEventListener() { },
+    gatt: { connected: false, connect: async () => server, disconnect() { disconnects++; } },
+  };
+  const ble = new Ble({ notifyTimeoutMs: 30, connectRetryMs: 0, connectAttempts: 2 });
+  await ble.connect(device);
+  assert.equal(starts, 2);
+  assert.ok(disconnects >= 1);
+  assert.equal(ble.connected, true);
+  await ble.disconnect();
+});

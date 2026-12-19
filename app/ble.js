@@ -23,8 +23,11 @@ const HEARTBEAT_MS = 1000;
 const CONFIRM_TIMEOUT_MS = 2000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
-const CONNECT_TIMEOUT_MS = 8000;
-const CONNECT_ATTEMPTS = 3;
+const CONNECT_TIMEOUT_MS = 12000;
+const CONNECT_KICK_MS = 2500;
+const STEP_TIMEOUT_MS = 6000;
+const NOTIFY_TIMEOUT_MS = 3000;
+const CONNECT_ATTEMPTS = 5;
 const CONNECT_RETRY_MS = 200;
 export const SERVICE_UUID = 0xff60;
 export const NOTIFY_UUID = 0xff61;
@@ -62,6 +65,9 @@ export class Ble {
     connectAttempts = CONNECT_ATTEMPTS,
     connectRetryMs = CONNECT_RETRY_MS,
     connectTimeoutMs = CONNECT_TIMEOUT_MS,
+    connectKickMs = CONNECT_KICK_MS,
+    stepTimeoutMs = STEP_TIMEOUT_MS,
+    notifyTimeoutMs = NOTIFY_TIMEOUT_MS,
   } = {}) {
     this.transport = transport || null;
     this.reconnectBaseMs = reconnectBaseMs;
@@ -71,6 +77,9 @@ export class Ble {
     this.connectAttempts = connectAttempts;
     this.connectRetryMs = connectRetryMs;
     this.connectTimeoutMs = connectTimeoutMs;
+    this.connectKickMs = connectKickMs;
+    this.stepTimeoutMs = stepTimeoutMs;
+    this.notifyTimeoutMs = notifyTimeoutMs;
 
     this.device = null;
     this.server = null;
@@ -167,6 +176,39 @@ export class Ble {
     });
   }
 
+  // Chrome on Android can leave gatt.connect() pending although the link is up and services are
+  // found (the scooter streams notifications at once and Chrome trips over them; seen in logcat).
+  // A second connect() call on the same device, a few seconds later, completes it - the same effect
+  // as the old accidental double tap. Whichever call settles first wins.
+  _connectWithKick(device) {
+    const first = device.gatt.connect();
+    if (!(this.connectKickMs > 0)) return first;
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const ok = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
+      const bad = (e) => { if (!done) { done = true; clearTimeout(t); reject(e); } };
+      const t = setTimeout(() => {
+        if (done) return;
+        debugLog.log('ble', 'gatt connect still pending: second connect() call');
+        try { device.gatt.connect().then(ok, bad); } catch (e) { bad(e); }
+      }, this.connectKickMs);
+      first.then(ok, bad);
+    });
+  }
+
+  // Time-limit one GATT step. On timeout the link is dropped so the retry loop starts clean.
+  _step(promise, label, device, ms = this.stepTimeoutMs) {
+    if (!(ms > 0)) return promise;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        debugLog.log('ble', `${label} timeout after ${ms} ms`);
+        try { device.gatt.disconnect(); } catch { /* ignore */ }
+        reject(new Error(`${label} timeout`));
+      }, ms);
+      promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+    });
+  }
+
   // User taps Connect again while connecting: abort the running attempt.
   cancelConnect() {
     if (!this.connecting) return;
@@ -202,24 +244,26 @@ export class Ble {
     debugLog.log('ble', 'gatt connect…');
     this.server = useTransport
       ? await this.transport.connect(device)
-      : await this._withTimeout(device.gatt.connect(), device);
+      : await this._withTimeout(this._connectWithKick(device), device);
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       throw new Error('GATT server disconnected during connect');
     }
 
-    const service = await this.server.getPrimaryService(SERVICE_UUID);
+    const service = await this._step(this.server.getPrimaryService(SERVICE_UUID), 'getPrimaryService', device);
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       throw new Error('GATT server disconnected during connect');
     }
 
-    this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+    this.notifyChar = await this._step(service.getCharacteristic(NOTIFY_UUID), 'getCharacteristic', device);
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       throw new Error('GATT server disconnected during connect');
     }
 
     this._boundFrame = (ev) => this._onFrame(ev && ev.target ? ev.target.value : ev);
     this.notifyChar.addEventListener('characteristicvaluechanged', this._boundFrame);
-    await this.notifyChar.startNotifications();
+    // Seen on Android/Chrome: the scooter streams its first notification right after the CCCD write
+    // and Chrome sometimes never completes the call. A timeout turns that into a normal retry.
+    await this._step(this.notifyChar.startNotifications(), 'startNotifications', device, this.notifyTimeoutMs);
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       throw new Error('GATT server disconnected during connect');
     }

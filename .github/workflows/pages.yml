@@ -1,0 +1,58 @@
+# Publishes two builds with GitHub Pages:
+#   /      <- branch "stable"
+#   /dev/  <- branch "main" (installable as a separate "iX7 Dev" app)
+# One-time setup: repo Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Deploy Pages
+
+on:
+  push:
+    branches: [main, stable]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout stable (site root)
+        uses: actions/checkout@v4
+        with:
+          ref: stable
+          path: stable
+
+      - name: Checkout main (/dev/)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+
+      - name: Assemble site
+        run: |
+          mkdir site
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' stable/ site/
+          mkdir site/dev
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' main/ site/dev/
+          # distinct name so both can be installed side by side
+          sed -i 's/"name": "iX7 Pro DE"/"name": "iX7 Dev"/; s/"short_name": "iX7 Pro"/"short_name": "iX7 Dev"/' site/dev/manifest.json
+          sed -i 's#<title>iX7 Pro DE#<title>iX7 Dev#' site/dev/index.html
+          touch site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
