@@ -35,11 +35,12 @@ test('speed samples give max speed, moving time, max accel and decel', () => {
   assert.equal(Math.round(s.movingMs), 3000);
 });
 
-test('smooth ride scores high, a step in acceleration is a kick tied to the shift', () => {
+test('smooth ride scores high; a step in forward acceleration is a kick tied to the shift', () => {
   const s = new RideStats();
+  s.addSpeed(20, 0);
   let t = 0;
   for (let i = 0; i < 100; i++) { t += 20; s.addMotion(0.5 * Math.sin(i / 30), 0, 0, t); } // gentle
-  assert.ok(s.smoothness >= 90, String(s.smoothness));
+  assert.ok(s.smoothness >= 80, String(s.smoothness));
   assert.equal(s.kicks.length, 0);
   s.noteShift(t, 2, 3, '2wd');
   for (let i = 0; i < 10; i++) { t += 20; s.addMotion(0, 0, 0, t); }
@@ -49,4 +50,41 @@ test('smooth ride scores high, a step in acceleration is a kick tied to the shif
   assert.equal(s.kicks[0].shift, true);
   assert.equal(s.shiftKicks.length, 1);
   assert.ok(s.shiftKicks[0].peak > 8, String(s.shiftKicks[0].peak));
+});
+
+test('axes: road bumps (along gravity) are vertical jerk, not forward; forward axis follows the scooter acceleration', () => {
+  const s = new RideStats();
+  // phone lies rotated: gravity along device z, scooter forward along device y
+  let t = 0; let v = 10;
+  s.addSpeed(v, t);
+  for (let i = 0; i < 300; i++) {
+    t += 20;
+    if (i % 25 === 0) { v += (i / 25) % 2 ? 1.5 : -1.5; s.addSpeed(v, t); } // scooter accelerates / brakes: learn forward
+    const fwdAcc = ((i / 25) | 0) % 2 ? 1.5 : -1.5;
+    s.addMotion(0, fwdAcc * 0.1, 0, t, 0, 0, 9.81);
+  }
+  const f = s._fwdAxis;
+  assert.ok(Math.abs(f.y) > 10 * Math.abs(f.x) && Math.abs(f.y) > 10 * Math.abs(f.z), JSON.stringify(f));
+  const before = s.kicks.length;
+  for (let i = 0; i < 200; i++) { t += 20; s.addMotion(0, 0, 3 * Math.sin(i), t, 0, 0, 9.81); } // bumps along z only
+  assert.equal(s.kicks.length, before, 'vertical bumps are no kicks');
+  assert.ok(s.vertRms > s.fwdRms, `vert ${s.vertRms} fwd ${s.fwdRms}`);
+});
+
+test('speed samples closer than 0.3 s are ignored (no absurd acceleration from burst frames)', () => {
+  const s = new RideStats();
+  s.addSpeed(10, 0); s.addSpeed(10.1, 5); s.addSpeed(20, 10); // 3 frames in 10 ms
+  assert.ok(s.maxAccel < 1, String(s.maxAccel));
+  s.addSpeed(14, 1000);
+  assert.ok(s.maxAccel > 0.5 && s.maxAccel < 1.3, String(s.maxAccel));
+});
+
+test('addSample and toCsv give one row per second with GPS and motion columns', () => {
+  const s = new RideStats();
+  s.addFix({ lat: 48, lon: 11, alt: 500, accuracy: 4, t: 0 });
+  s.addSample({ speed: 12.3, gear: 3 }, 1000);
+  const csv = s.toCsv().trim().split('\n');
+  assert.equal(csv.length, 2);
+  assert.match(csv[0], /^t,speed,gear,lat,lon,alt,gpsAcc,accFwd,accVert,jerkFwd,jerkVert$/);
+  assert.match(csv[1], /,12.3,3,48,11,500,4,/);
 });

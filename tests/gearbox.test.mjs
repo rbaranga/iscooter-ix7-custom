@@ -100,12 +100,12 @@ function gearboxInGear(gear) {
 }
 
 test('Open: while slowing, downshift happens 1 km/h below the upshift point (earlier than the old 7.5)', () => {
-  // gear 2 slowing from 12 km/h at 2 km/h/s
+  // gear 2 slowing from 12 km/h at 2.5 km/h/s (the early downshift needs >= 2)
   const g = gearboxInGear(2);
-  const out = ride(g, 1000, [12, 11.8, 11.6, 11.4, 11.2, 11, 10.8, 10.6, 10.4, 10.2, 10, 9.8, 9.6, 9.4, 9.2, 9, 8.8, 8.6, 8.4, 8.2, 8]);
+  const out = ride(g, 1000, [12, 11.75, 11.5, 11.25, 11, 10.75, 10.5, 10.25, 10, 9.75, 9.5, 9.25, 9, 8.75, 8.5, 8.25, 8, 7.75, 7.5]);
   const drop = out.find((o) => o.gear === 1);
   assert.ok(drop, 'downshifts to gear 1');
-  assert.ok(drop.v >= 8.3 && drop.v <= 9, `dropped at ${drop.v}, expected ~8.8 (upshift 9 - 1.0 + look-ahead); old logic waited for 7.5`);
+  assert.ok(drop.v >= 8.0 && drop.v <= 9.2, `dropped at ${drop.v}, expected ~8.8 (upshift 9 - 1.0 + look-ahead); old logic waited for 7.5`);
 });
 
 test('Open: cruising at the upshift point does not flap (log 2026-12-19: 14.5 km/h, gear 2<->3 every 3 s)', () => {
@@ -171,4 +171,30 @@ test('adopt() takes the scooter gear and restarts the shift dwell', () => {
   g.adopt(2, 1000);
   assert.equal(g.gear, 2);
   assert.equal(g.lastShift, 1000);
+});
+
+test('Open: gear far too low for the speed jumps straight to the right gear after 1 s (no throttle, slowing)', () => {
+  let now = 0;
+  const g = new Gearbox({ now: () => now });
+  g.setConnectionState(true); g.setWakeLock(true);
+  g.gear = 1; g.lastShift = 0;
+  now = 500;  assert.equal(g.update(20, undefined, false).gear, 1, 'not at once');
+  now = 1100; assert.equal(g.update(19.5, undefined, false).gear, 1, 'not before 1 s above the cap');
+  now = 1600; assert.equal(g.update(19.5, undefined, false).gear, 3, 'straight to gear 3 after 1 s');
+});
+
+test('Open: the early downshift needs 2 km/h/s of deceleration; gentle slowing waits for the normal point', () => {
+  const run = (decelKmhS) => {
+    let now = 0;
+    const g = new Gearbox({ now: () => now });
+    g.setConnectionState(true); g.setWakeLock(true);
+    g.gear = 3; g.lastShift = -1e9;
+    let v = 16;
+    for (let i = 0; i < 40; i++) { now += 100; v -= decelKmhS * 0.1; g.update(v, undefined, false); if (g.gear < 3) break; }
+    return { gear: g.gear, speed: v };
+  };
+  const gentle = run(1.0); const hard = run(3.0);
+  assert.equal(gentle.gear, 2);
+  assert.ok(gentle.speed < 13.2, `gentle slowing waits for the always-on point (12.5), left at ${gentle.speed}`);
+  assert.ok(hard.gear === 2 && hard.speed > gentle.speed + 0.5, `hard braking shifts earlier: ${hard.speed} vs ${gentle.speed}`);
 });

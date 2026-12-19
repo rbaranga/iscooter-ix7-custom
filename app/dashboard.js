@@ -292,13 +292,14 @@ export class Dashboard {
     // Smoothed deceleration of the real speed (km/h per s), used to infer regen: the scooter
     // reports 0 A / 0 W while coasting, never negative values.
     const tNow = Date.now();
-    if (this._spdPrev && tNow - this._spdPrev.t >= 50 && tNow - this._spdPrev.t <= 1500) {
+    // samples closer than 300 ms are skipped (frames arrive in bursts); smoothed over a few samples
+    if (this._spdPrev && tNow - this._spdPrev.t >= 300 && tNow - this._spdPrev.t <= 1500) {
       const inst = (this._spdPrev.v - telemetry.speed) / ((tNow - this._spdPrev.t) / 1000);
-      this._decelKmhS = 0.6 * (this._decelKmhS || 0) + 0.4 * inst;
+      this._decelKmhS = 0.5 * (this._decelKmhS || 0) + 0.5 * inst;
     } else if (!this._spdPrev || tNow - this._spdPrev.t > 1500) {
       this._decelKmhS = 0;
     }
-    if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
+    if (!this._spdPrev || tNow - this._spdPrev.t >= 300) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
     if (!this.demoMode) this._checkAlarm(telemetry, extended);
@@ -365,7 +366,38 @@ export class Dashboard {
     }
 
     this._trackConsumption(telemetry, extended);
+    this._rideSample(telemetry, extended || this._lastExtended);
     this._render(telemetry, extended || this._lastExtended);
+  }
+
+  // 1 Hz ride rows (real scooter only) for the CSV: scooter data + GPS + phone motion. Kept in localStorage.
+  _rideSample(t, ext) {
+    if (!this.ride || !this.ride.active || this.demoMode) return;
+    const now = Date.now();
+    if (now - (this._sampleAt || 0) < 1000) return;
+    this._sampleAt = now;
+    const st = this.ride.stats;
+    st.addSample({
+      speed: t.speed, gear: t.speedMode, drive: t.twoWheelDrive ? '2wd' : '1wd', locked: t.locked ? 1 : 0, brake: t.brake ? 1 : 0,
+      battery: t.battery, volt: ext ? ext.voltage : '', amp: ext ? ext.current : '', watt: ext ? ext.power : '', motorC: ext ? ext.motorTemp : '',
+      accScooter: Number((-(this._decelKmhS || 0)).toFixed(2)),
+    }, now);
+    if (now - (this._sampleSaved || 0) > 30000) {
+      this._sampleSaved = now;
+      try { localStorage.setItem('ix7.ride.samples', JSON.stringify(st.samples)); } catch { /* quota */ }
+      const sm = st.summary();
+      debugLog.log('ride', 'jerk', { fwd: sm.fwdRms, vert: sm.vertRms, steadyFwd: sm.steadyFwdRms, smooth: sm.smoothness });
+    }
+  }
+
+  // The scooter's battery % sags under load (93 -> 78 % within 3 min, back to 86 % at rest). For the range use
+  // the highest reading of the last 60 s, so accelerating does not make the range jump down.
+  _socSteady(pct) {
+    const now = Date.now();
+    const h = (this._socHist ||= []);
+    if (!h.length || now - h[h.length - 1].t >= 1000) h.push({ t: now, b: pct });
+    while (h.length && now - h[0].t > 60000) h.shift();
+    return Math.max(pct, ...h.map((x) => x.b));
   }
 
   // Learn Wh/km from fresh 0x21 frames (real scooter only); saved every 15 s.
@@ -457,6 +489,7 @@ export class Dashboard {
       else if (t.speed > 0) flow = 'regen'; // rolling without drawing power: the scooter never reports negative values
     }
     if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
+    this._renderAccel();
 
     // Battery / segmented bar / voltage / current / power
     if (r.battery) {
@@ -472,7 +505,7 @@ export class Dashboard {
     if (r.trip) r.trip.textContent = ext ? (ext.trip * f).toFixed(1) + ` ${distLabel}` : `— ${distLabel}`;
     if (r.range || r.consumption) {
       const wk = this.cons && this.cons.whKm();
-      const rg = estimateRange({ soc: t.battery, whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
+      const rg = estimateRange({ soc: this._socSteady(t.battery), whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
       const km = (v) => Math.round(v * f);
       if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
       if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
@@ -521,6 +554,21 @@ export class Dashboard {
     if (r.fwCountry) r.fwCountry.textContent = countryLabel;
     if (r.fwSupplier) r.fwSupplier.textContent = supplierLabel;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
+  }
+
+  // Switching km/h <-> mph also ends cruise control (shortcut: no braking or gear change needed).
+  _toggleUnit() {
+    this.unit = this.unit === 0 ? 1 : 0;
+    this._unitUserSet = true;
+    this._sendControl(controls.unit(this.unit));
+    if (this.cruiseOn) {
+      this.cruiseOn = false;
+      this._hold('cruise', false);
+      if (this.demoMode && this.simulator) this.simulator.setCruise(false);
+      this._savePref({ cruise: false });
+      this._sendControl(controls.cruise(false));
+    }
+    if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
   }
 
   _unitInfo() {
@@ -736,7 +784,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'rideCsvBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -925,13 +973,10 @@ export class Dashboard {
 
     // Unit km/h/mph (0x3C)
     if (r.unitBtn) {
-      r.unitBtn.addEventListener('click', () => {
-        this.unit = this.unit === 0 ? 1 : 0;
-        this._unitUserSet = true;
-        this._sendControl(controls.unit(this.unit));
-        if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
-      });
+      r.unitBtn.addEventListener('click', () => this._toggleUnit());
     }
+    // shortcut: tap the unit label next to the speed
+    if (r.speedUnit) r.speedUnit.addEventListener('click', () => this._toggleUnit());
 
     // Light toggle (0x33)
     if (r.lightBtn) {
@@ -1059,12 +1104,42 @@ export class Dashboard {
       sync();
     };
     if (r.rideToggleBtn) r.rideToggleBtn.addEventListener('click', () => setOn(!this.ride.active));
-    if (r.rideResetBtn) r.rideResetBtn.addEventListener('click', () => { this.ride.stats.reset(); kicksLogged = 0; this._renderRide(); });
+    if (r.rideResetBtn) r.rideResetBtn.addEventListener('click', () => {
+      this.ride.stats.reset(); kicksLogged = 0; this._renderRide();
+      try { localStorage.removeItem('ix7.ride.samples'); } catch { /* ignore */ }
+    });
+    if (r.rideCsvBtn) r.rideCsvBtn.addEventListener('click', () => this._downloadRideCsv());
+    try { const old = JSON.parse(localStorage.getItem('ix7.ride.samples') || '[]'); if (Array.isArray(old)) this.ride.stats.samples = old; } catch { /* none */ }
     let saved = false;
     try { saved = typeof localStorage !== 'undefined' && localStorage.getItem('ix7.ride') === '1'; } catch { /* ignore */ }
     if (saved && typeof window !== 'undefined') setOn(true);
     sync();
     this._renderRide();
+  }
+
+  _downloadRideCsv() {
+    this.ride.stats.samples.length && localStorage.setItem?.('ix7.ride.samples', JSON.stringify(this.ride.stats.samples));
+    const csv = this.ride.stats.toCsv();
+    if (!csv || typeof document === 'undefined' || typeof Blob === 'undefined') { this._setStatus('No ride samples yet', 'warn'); return; }
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `ix7-ride-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Acceleration indicator on the speedometer: an arc from the 10 mark (top) to the right in green while
+  // accelerating, to the left in red while slowing down. Full deflection (40 deg) at 3 km/h per second.
+  _renderAccel() {
+    const arc = this._refs.accelArc;
+    if (!arc) return;
+    const a = -(this._decelKmhS || 0); // km/h per s, + = accelerating
+    const frac = Math.max(-1, Math.min(1, a / 3));
+    if (Math.abs(frac) < 0.05) { arc.setAttribute?.('d', ''); return; }
+    const R = 100; const phi = (Math.abs(frac) * 40 * Math.PI) / 180;
+    const x = 160 + Math.sin(phi) * R * Math.sign(frac); const y = 140 - Math.cos(phi) * R;
+    arc.setAttribute?.('d', `M 160 ${140 - R} A ${R} ${R} 0 0 ${frac > 0 ? 1 : 0} ${x.toFixed(2)} ${y.toFixed(2)}`);
+    arc.setAttribute?.('stroke', frac > 0 ? '#19ff8c' : '#ff4d4d');
   }
 
   _renderRide() {
@@ -1080,6 +1155,7 @@ export class Dashboard {
     if (r.rideAccel) r.rideAccel.textContent = has ? `${s.maxAccel} / ${s.maxDecel} m/s²` : '—';
     if (r.rideSmooth) r.rideSmooth.textContent = s.smoothness === null ? '—' : `${s.smoothness} / 100`;
     if (r.rideKicks) r.rideKicks.textContent = has ? `${s.kicks} (${s.shiftKicks} shifts)` : '—';
+    if (r.rideJerk) r.rideJerk.textContent = s.fwdRms === null ? '—' : `${s.fwdRms} / ${s.vertRms} m/s³`;
   }
 
   _closeSettings() {

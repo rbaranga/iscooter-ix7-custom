@@ -876,7 +876,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v28'"));
+  assert.ok(sw.includes("'ix7pro-de-v29'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1088,3 +1088,46 @@ test('Dashboard: alarm alert fires once when a locked scooter draws power in two
   assert.ok(dash._alarmAt > 0);
 });
 
+
+test('Dashboard: switching km/h <-> mph ends cruise control (also via the speed unit label)', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const sent = [];
+  dash._sendControl = (c) => { sent.push([c.cmd, c.payload[0]]); return Promise.resolve(); };
+  dash.cruiseOn = true;
+  await map.get('speedUnit').dispatch('click');
+  assert.equal(dash.unit, 1);
+  assert.equal(dash.cruiseOn, false);
+  assert.ok(sent.some(([c, v]) => c === 0x38 && v === 0), 'cruise off was sent');
+  sent.length = 0;
+  await map.get('unitBtn').dispatch('click');
+  assert.ok(!sent.some(([c]) => c === 0x38), 'no cruise command when cruise is already off');
+});
+
+test('Dashboard: acceleration indicator arc goes right/green when accelerating, left/red when slowing', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const arc = map.get('accelArc');
+  dash._decelKmhS = -3; dash._renderAccel();
+  assert.equal(arc.getAttribute('stroke'), '#19ff8c');
+  assert.match(arc.getAttribute('d'), / 0 0 1 2\d\d\./); // sweep right: end x > 160
+  dash._decelKmhS = 3; dash._renderAccel();
+  assert.equal(arc.getAttribute('stroke'), '#ff4d4d');
+  assert.match(arc.getAttribute('d'), / 0 0 0 \d\d\./); // sweep left: end x < 100
+  dash._decelKmhS = 0.05; dash._renderAccel();
+  assert.equal(arc.getAttribute('d'), '');
+});
+
+test('Dashboard: battery % for the range ignores load sag (highest of the last 60 s)', () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const realNow = Date.now; let now = 1e6; Date.now = () => now;
+  try {
+    assert.equal(dash._socSteady(93), 93);
+    now += 5000; assert.equal(dash._socSteady(78), 93);
+    now += 70000; assert.equal(dash._socSteady(78), 78, 'old readings expire after 60 s');
+  } finally { Date.now = realNow; }
+});

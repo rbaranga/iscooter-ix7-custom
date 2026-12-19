@@ -7,7 +7,11 @@ const MIN_STEP_M = 3;          // GPS jitter below this is not movement
 const MAX_ACC_M = 30;          // ignore fixes less accurate than this
 const CLIMB_HYST_M = 3;        // altitude must move this far before it counts as climb/descent
 const LP_CUTOFF_HZ = 3;        // low-pass for the accelerometer: road vibration is above this
-const KICK_JERK = 8;           // m/s^3, filtered jerk above this counts as a kick
+const KICK_JERK_FWD = 8;       // m/s^3, FORWARD jerk above this (and above 3x the steady baseline) counts as a kick
+const SPEED_MIN_DT_MS = 300;   // scooter speed samples closer than this are skipped (frames can arrive in bursts)
+const STEADY_ACC = 0.3;        // m/s^2: below this the ride is steady (baseline for the jerk)
+const STEADY_MIN_KMH = 12;
+const JERK_REF = 4;            // m/s^3 forward-jerk RMS that scores 37 (100/e); calibrate with real rides
 const KICK_WINDOW_MS = 1500;   // look for the kick this long after a gear shift
 
 export function haversine(lat1, lon1, lat2, lon2) {
@@ -31,13 +35,16 @@ export class RideStats {
     this.maxAccel = 0;     // m/s^2, from scooter speed
     this.maxDecel = 0;
     this.kicks = [];       // { t, jerk, shift }
+    this.samples = [];     // 1 Hz rows for the CSV export (see addSample)
+    this._fwdAxis = null;  // { x, y, z } accumulated correlation of horizontal phone accel with scooter accel
+    this._accScooter = 0;  // m/s^2, from scooter speed
+    this._rms = { all: { f: 0, v: 0, n: 0 }, steady: { f: 0, v: 0, n: 0 }, win: { f: 0, v: 0, n: 0, af: 0, av: 0 } };
     this.shiftKicks = [];  // { t, from, to, drive, peak }
     this._fix = null;
     this._altRef = null;
     this._spd = null;
-    this._lp = null;       // low-passed acceleration vector
-    this._jerkSq = 0;
-    this._jerkN = 0;
+    this._lp = null;       // low-passed forward / vertical acceleration
+    this._lastAcc = undefined; this._lastAlt = undefined;
     this._pendingShift = null;
     this._lastKickT = -Infinity;
   }
@@ -46,6 +53,7 @@ export class RideStats {
   addFix({ lat, lon, alt, accuracy, t }) {
     if (accuracy !== undefined && accuracy > MAX_ACC_M) return;
     if (this.startedAt === null) this.startedAt = t;
+    this._lastAcc = accuracy; this._lastAlt = typeof alt === 'number' ? alt : this._lastAlt;
     const prev = this._fix;
     if (prev) {
       const d = haversine(prev.lat, prev.lon, lat, lon);
@@ -64,15 +72,18 @@ export class RideStats {
     }
   }
 
-  // Scooter speed sample (km/h) at time t (ms)
+  // Scooter speed sample (km/h) at time t (ms). Samples closer than 0.3 s are skipped: frames can arrive
+  // in bursts, and a 0.1 km/h step over a few ms would look like a huge acceleration.
   addSpeed(kmh, t) {
     if (kmh > this.maxSpeedKmh) this.maxSpeedKmh = kmh;
     const p = this._spd;
+    if (p && t - p.t < SPEED_MIN_DT_MS) return;
     if (p) {
       const dt = (t - p.t) / 1000;
       if (dt > 0 && dt <= 1.5) {
         if (kmh > 1 || p.v > 1) this.movingMs += dt * 1000;
         const a = (kmh - p.v) / 3.6 / dt;
+        this._accScooter = a;
         if (a > this.maxAccel) this.maxAccel = a;
         if (-a > this.maxDecel) this.maxDecel = -a;
       }
@@ -85,42 +96,90 @@ export class RideStats {
     this._pendingShift = { t, from, to, drive, peak: 0 };
   }
 
-  // Accelerometer sample: linear acceleration (m/s^2, gravity removed), t in ms.
-  // Orientation-free: only the change of the vector matters.
-  addMotion(ax, ay, az, t) {
+  // Accelerometer sample: linear acceleration (m/s^2, gravity removed) and gravity (m/s^2, device frame), t in ms.
+  // The phone sits on the handlebar in an unknown orientation, so the axes are found from the data:
+  //   vertical = along gravity (road bumps);
+  //   forward  = the horizontal direction that moves with the scooter's own acceleration (smooth riding
+  //              should keep it quiet; a shift kick shows up here).
+  addMotion(ax, ay, az, t, gx = 0, gy = 0, gz = 9.81) {
+    const gl = Math.hypot(gx, gy, gz) || 1;
+    const ux = gx / gl; const uy = gy / gl; const uz = gz / gl;
+    const vert = ax * ux + ay * uy + az * uz;
+    const hx = ax - vert * ux; const hy = ay - vert * uy; const hz = az - vert * uz;
+    if (Math.abs(this._accScooter) >= STEADY_ACC) {
+      const s = this._fwdAxis || (this._fwdAxis = { x: 0, y: 0, z: 0 });
+      s.x += hx * this._accScooter; s.y += hy * this._accScooter; s.z += hz * this._accScooter;
+    }
+    const fa = this._fwdAxis;
+    const fl = fa ? Math.hypot(fa.x, fa.y, fa.z) : 0;
+    const fwd = fl > 0 ? (hx * fa.x + hy * fa.y + hz * fa.z) / fl : Math.hypot(hx, hy, hz);
+
     const lp = this._lp;
-    if (!lp) { this._lp = { x: ax, y: ay, z: az, t }; return; }
+    if (!lp) { this._lp = { f: fwd, v: vert, t }; return; }
     const dt = (t - lp.t) / 1000;
-    if (dt <= 0 || dt > 0.5) { this._lp = { x: ax, y: ay, z: az, t }; return; }
+    if (dt <= 0 || dt > 0.5) { this._lp = { f: fwd, v: vert, t }; return; }
     const alpha = dt / (dt + 1 / (2 * Math.PI * LP_CUTOFF_HZ));
-    const nx = lp.x + alpha * (ax - lp.x);
-    const ny = lp.y + alpha * (ay - lp.y);
-    const nz = lp.z + alpha * (az - lp.z);
-    const jerk = Math.hypot(nx - lp.x, ny - lp.y, nz - lp.z) / dt;
-    this._lp = { x: nx, y: ny, z: nz, t };
-    this._jerkSq += jerk * jerk;
-    this._jerkN++;
+    const nf = lp.f + alpha * (fwd - lp.f);
+    const nv = lp.v + alpha * (vert - lp.v);
+    const jf = Math.abs(nf - lp.f) / dt;
+    const jv = Math.abs(nv - lp.v) / dt;
+    this._lp = { f: nf, v: nv, t };
+
+    const moving = this._spd && this._spd.v > 3;
+    const add = (o) => { o.f += jf * jf; o.v += jv * jv; o.n++; };
+    if (moving) {
+      add(this._rms.all);
+      if (Math.abs(this._accScooter) < STEADY_ACC && this._spd.v >= STEADY_MIN_KMH) add(this._rms.steady);
+    }
+    const w = this._rms.win; w.f += jf * jf; w.v += jv * jv; w.n++; w.af += nf; w.av += nv;
 
     const ps = this._pendingShift;
     if (ps) {
       if (t - ps.t > KICK_WINDOW_MS) {
         this.shiftKicks.push(ps);
         this._pendingShift = null;
-      } else if (jerk > ps.peak) {
-        ps.peak = jerk;
+      } else if (jf > ps.peak) {
+        ps.peak = jf;
       }
     }
-    if (jerk > KICK_JERK && t - this._lastKickT > 800) {
+    const base = this.steadyFwdRms;
+    if (jf > KICK_JERK_FWD && (base === null || jf > 3 * base) && t - this._lastKickT > 800) {
       this._lastKickT = t;
-      this.kicks.push({ t, jerk: Number(jerk.toFixed(1)), shift: !!(ps && t - ps.t <= KICK_WINDOW_MS) });
+      this.kicks.push({ t, jerk: Number(jf.toFixed(1)), shift: !!(ps && t - ps.t <= KICK_WINDOW_MS) });
     }
   }
 
-  // 0..100, higher = smoother (RMS of filtered jerk; ~0 m/s^3 -> 100, >=10 -> 0)
+  // RMS of forward / vertical jerk (m/s^3) while riding; steady = at constant speed >= 12 km/h (the baseline)
+  get fwdRms() { return this._rms.all.n >= 20 ? Math.sqrt(this._rms.all.f / this._rms.all.n) : null; }
+  get vertRms() { return this._rms.all.n >= 20 ? Math.sqrt(this._rms.all.v / this._rms.all.n) : null; }
+  get steadyFwdRms() { return this._rms.steady.n >= 50 ? Math.sqrt(this._rms.steady.f / this._rms.steady.n) : null; }
+  get steadyVertRms() { return this._rms.steady.n >= 50 ? Math.sqrt(this._rms.steady.v / this._rms.steady.n) : null; }
+
+  // One CSV row per call (the dashboard calls it once a second): scooter data + latest GPS + motion window.
+  addSample(row, t = Date.now()) {
+    const w = this._rms.win;
+    const m = w.n ? { jf: Math.sqrt(w.f / w.n), jv: Math.sqrt(w.v / w.n), af: w.af / w.n, av: w.av / w.n } : null;
+    this._rms.win = { f: 0, v: 0, n: 0, af: 0, av: 0 };
+    const fx = this._fix;
+    this.samples.push({
+      t: new Date(t).toISOString(), ...row,
+      lat: fx ? fx.lat : '', lon: fx ? fx.lon : '', alt: this._lastAlt ?? '', gpsAcc: this._lastAcc ?? '',
+      accFwd: m ? Number(m.af.toFixed(3)) : '', accVert: m ? Number(m.av.toFixed(3)) : '',
+      jerkFwd: m ? Number(m.jf.toFixed(2)) : '', jerkVert: m ? Number(m.jv.toFixed(2)) : '',
+    });
+    if (this.samples.length > 20000) this.samples.splice(0, this.samples.length - 20000);
+  }
+
+  toCsv() {
+    if (!this.samples.length) return '';
+    const cols = Object.keys(this.samples[0]);
+    return [cols.join(','), ...this.samples.map((s) => cols.map((c) => s[c]).join(','))].join('\n') + '\n';
+  }
+
+  // 0..100, higher = smoother: forward-jerk RMS while riding (JERK_REF m/s^3 scores 37)
   get smoothness() {
-    if (this._jerkN < 20) return null;
-    const rms = Math.sqrt(this._jerkSq / this._jerkN);
-    return Math.max(0, Math.min(100, Math.round(100 - rms * 10)));
+    const f = this.fwdRms;
+    return f === null ? null : Math.max(0, Math.min(100, Math.round(100 * Math.exp(-f / JERK_REF))));
   }
 
   summary(now = Date.now()) {
@@ -134,6 +193,9 @@ export class RideStats {
       maxAccel: Number(this.maxAccel.toFixed(2)),
       maxDecel: Number(this.maxDecel.toFixed(2)),
       smoothness: this.smoothness,
+      fwdRms: this.fwdRms === null ? null : Number(this.fwdRms.toFixed(2)),
+      vertRms: this.vertRms === null ? null : Number(this.vertRms.toFixed(2)),
+      steadyFwdRms: this.steadyFwdRms === null ? null : Number(this.steadyFwdRms.toFixed(2)),
       kicks: this.kicks.length,
       shiftKicks: this.shiftKicks.length,
     };
@@ -149,7 +211,12 @@ export class RideRecorder {
     this._watch = null;
     this._onMotion = (e) => {
       const a = e.acceleration; // gravity removed; null on some devices
-      if (a && a.x !== null) this.stats.addMotion(a.x, a.y, a.z, Date.now());
+      const ag = e.accelerationIncludingGravity;
+      if (a && a.x !== null) {
+        // gravity = with-gravity minus without (device frame)
+        const gx = ag && ag.x !== null ? ag.x - a.x : 0; const gy = ag && ag.y !== null ? ag.y - a.y : 0; const gz = ag && ag.z !== null ? ag.z - a.z : 9.81;
+        this.stats.addMotion(a.x, a.y, a.z, Date.now(), gx, gy, gz);
+      }
       if (this.onUpdate) this.onUpdate();
     };
   }

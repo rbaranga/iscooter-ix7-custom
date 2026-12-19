@@ -21,6 +21,12 @@ const DEFAULT_DOWN = [3.5, 7.5, 12.5]; // always-on downshift points to gear 0, 
 const SLOW_HYST = 1.0;                 // while slowing: downshift at upshift point - this (km/h).
                                        // Must stay > 0.5: with less, cruising at the upshift point
                                        // flaps down/up/down, and every upshift under load kicks.
+const HYST_DECEL = 2.0;                // the early (hysteresis) downshift needs at least this deceleration, km/h per s.
+                                       // Ride log 2026-12-19, 3->2 at 12-14 km/h: shifts at 1.4-1.7 km/h/s were mostly
+                                       // reversed within 4 s (rider re-accelerated); at >= 2.5 the rider kept slowing.
+const GEAR_CAP = [6, 10, 15, 20];      // the controller caps each gear at this speed
+const REMATCH_OVER_KMH = 1.0;          // speed this far above the gear's cap: the gear is too low
+const REMATCH_MS = 1000;               // ... for this long (and since the last shift): jump straight to the right gear
 const UP_AFTER_DOWN_MS = 1500;         // after a downshift, no upshift before this
 const DECEL_MIN = 0.4;                 // km/h per s that counts as "slowing down" 
 const DWELL_MS = 700;           // min time between shifts after an upshift / emergency drop
@@ -39,6 +45,7 @@ export class Gearbox {
     this._prev = null; // { speed, t } of the previous sample, for the deceleration estimate
     this._decel = 0;   // smoothed deceleration, km/h per s (negative while accelerating)
     this.lastDir = 0;  // +1 last shift was up, -1 down
+    this._overSince = null; // since when the speed is above the gear's cap (gear too low)
     this.connected = false;
     this.wakeLock = false;
     this.now = now;
@@ -104,11 +111,27 @@ export class Gearbox {
 
     // Should the gear drop below `g` (g >= 1)?
     const dropBelow = (g) => predicted <= down[g - 1] ||
-      (slowing && predicted <= up[g - 1] - SLOW_HYST);
+      (slowing && this._decel >= HYST_DECEL && predicted <= up[g - 1] - SLOW_HYST);
 
     if (canShift) {
       const sinceShift = now - this.lastShift;
       const downDwell = this.lastDir > 0 ? DWELL_MS : DOWN_DWELL_MS;
+      // Gear too low for the speed (for example the rider selected gear 1 to end cruise control at 20 km/h):
+      // the controller would pull the speed down to the cap, so go straight to the right gear after 1 s.
+      const over = this.gear < 3 && speedKmh >= GEAR_CAP[this.gear] + REMATCH_OVER_KMH;
+      if (!over) this._overSince = null;
+      else if (this._overSince == null) this._overSince = now;
+      if (over && now - this._overSince >= REMATCH_MS && sinceShift >= REMATCH_MS) {
+        this._overSince = null;
+        let target = this.gear;
+        while (target < 3 && speedKmh >= up[target]) target++;
+        if (target > this.gear) {
+          this.gear = target;
+          this.lastShift = now;
+          this.lastDir = 1;
+          return { gear: this.gear, mode: this.mode };
+        }
+      }
       const wantsUp = speedKmh >= up[this.gear] && !slowing && throttle !== false;
       const upDwell = this.lastDir < 0 ? UP_AFTER_DOWN_MS : DWELL_MS;
       if (this.gear < 3 && sinceShift >= upDwell && wantsUp) {

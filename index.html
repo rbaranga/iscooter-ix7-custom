@@ -78,6 +78,9 @@
               <path class="gaugeTrack" d="M 52.61 202 A 124 124 0 1 1 267.39 202" fill="none" stroke-linecap="round"/>
               <path id="speedArc" class="gaugeArc" d="M 52.61 202 A 124 124 0 1 1 267.39 202" fill="none" stroke="url(#speedGrad)" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#speedGlow)"/>
 
+              <!-- Acceleration indicator: from the 10 mark, green to the right = accelerating, red to the left = slowing -->
+              <path id="accelArc" class="accelArc" d="" fill="none" stroke-width="7" stroke-linecap="round"/>
+
               <!-- Inner ring -->
               <path class="gaugeInnerRing" d="M 64.74 195 A 110 110 0 1 1 255.26 195" fill="none"/>
 
@@ -433,6 +436,7 @@
           <div class="controlRow">
             <button id="rideToggleBtn" class="btn" type="button" aria-pressed="false">Record ride: off</button>
             <button id="rideResetBtn" class="btn" type="button">Reset</button>
+            <button id="rideCsvBtn" class="btn" type="button">Download CSV</button>
           </div>
           <div class="row grid2">
             <div class="tile"><span class="lbl">Distance</span><span class="val" id="rideDist">—</span></div>
@@ -442,6 +446,7 @@
             <div class="tile"><span class="lbl">Max accel / brake</span><span class="val" id="rideAccel">—</span></div>
             <div class="tile"><span class="lbl">Smoothness</span><span class="val" id="rideSmooth">—</span></div>
             <div class="tile"><span class="lbl">Kicks (at shifts)</span><span class="val" id="rideKicks">—</span></div>
+            <div class="tile"><span class="lbl">Jerk fwd / vert</span><span class="val" id="rideJerk">—</span></div>
           </div>
         </section>
 
