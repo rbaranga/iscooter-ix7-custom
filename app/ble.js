@@ -23,6 +23,7 @@ const HEARTBEAT_MS = 1000;
 const CONFIRM_TIMEOUT_MS = 2000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+const CONNECT_TIMEOUT_MS = 8000;
 const CONNECT_ATTEMPTS = 3;
 const CONNECT_RETRY_MS = 200;
 export const SERVICE_UUID = 0xff60;
@@ -60,6 +61,7 @@ export class Ble {
     heartbeatMs = HEARTBEAT_MS,
     connectAttempts = CONNECT_ATTEMPTS,
     connectRetryMs = CONNECT_RETRY_MS,
+    connectTimeoutMs = CONNECT_TIMEOUT_MS,
   } = {}) {
     this.transport = transport || null;
     this.reconnectBaseMs = reconnectBaseMs;
@@ -68,6 +70,7 @@ export class Ble {
     this.heartbeatMs = heartbeatMs;
     this.connectAttempts = connectAttempts;
     this.connectRetryMs = connectRetryMs;
+    this.connectTimeoutMs = connectTimeoutMs;
 
     this.device = null;
     this.server = null;
@@ -149,6 +152,30 @@ export class Ble {
     this.notifyChar = null;
   }
 
+  // gatt.connect() can hang for minutes (scooter still held by another link). Abort it after
+  // connectTimeoutMs: disconnect() cancels the pending connect, then the retry loop tries again.
+  _withTimeout(promise, device) {
+    const ms = this.connectTimeoutMs;
+    if (!(ms > 0)) return promise;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        debugLog.log('ble', `gatt connect timeout after ${ms} ms`);
+        try { device.gatt.disconnect(); } catch { /* ignore */ }
+        reject(new Error('GATT connect timeout'));
+      }, ms);
+      promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+    });
+  }
+
+  // User taps Connect again while connecting: abort the running attempt.
+  cancelConnect() {
+    if (!this.connecting) return;
+    debugLog.log('ble', 'connect cancelled by user');
+    this.intentionalDisconnect = true;
+    const gatt = this.device && this.device.gatt;
+    if (gatt && typeof gatt.disconnect === 'function') { try { gatt.disconnect(); } catch { /* ignore */ } }
+  }
+
   async _connectOnce(device) {
     const useTransport = this.transport && typeof this.transport.connect === 'function';
     const useGatt = !useTransport && device.gatt && typeof device.gatt.connect === 'function';
@@ -175,7 +202,7 @@ export class Ble {
     debugLog.log('ble', 'gatt connect…');
     this.server = useTransport
       ? await this.transport.connect(device)
-      : await device.gatt.connect();
+      : await this._withTimeout(device.gatt.connect(), device);
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       throw new Error('GATT server disconnected during connect');
     }

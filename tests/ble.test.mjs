@@ -603,3 +603,35 @@ test('connect() re-throws last error after max connectAttempts with clean teardo
   assert.equal(stub.device.listenerCount('gattserverdisconnected'), 0);
   assert.equal(stub.notifyChar.listenerCount, 0);
 });
+
+test('hanging gatt.connect() times out, is aborted with gatt.disconnect() and retried', async () => {
+  let calls = 0, disconnects = 0;
+  const device = {
+    addEventListener() { }, removeEventListener() { },
+    gatt: {
+      connected: false,
+      connect() { calls++; return new Promise(() => { }); }, // never settles
+      disconnect() { disconnects++; },
+    },
+  };
+  const ble = new Ble({ connectTimeoutMs: 30, connectRetryMs: 0, connectAttempts: 2 });
+  await assert.rejects(() => ble.connect(device), /timeout/);
+  assert.equal(calls, 2);
+  assert.ok(disconnects >= 2);
+  assert.equal(ble.connecting, false);
+});
+
+test('cancelConnect() aborts a running connect', async () => {
+  let disconnects = 0;
+  const device = {
+    addEventListener() { }, removeEventListener() { },
+    gatt: { connected: false, connect: () => new Promise(() => { }), disconnect() { disconnects++; } },
+  };
+  const ble = new Ble({ connectTimeoutMs: 60, connectRetryMs: 0, connectAttempts: 3 });
+  const p = ble.connect(device);
+  await sleep(10);
+  ble.cancelConnect();
+  await assert.rejects(() => p);
+  assert.equal(ble.connecting, false);
+  assert.ok(disconnects >= 1);
+});

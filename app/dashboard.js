@@ -3,6 +3,7 @@
 // mode) or Simulator (demo mode). All BLE opcodes per controls.js / spec R6/R12.
 
 import { APP_VERSION } from './version.js';
+import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
@@ -173,6 +174,25 @@ export class Dashboard {
     }
   }
 
+  // Remember the user's choices (real scooter only; demo mode must not change them).
+  _savePref(patch) {
+    if (this.demoMode) return;
+    savePrefs(patch);
+  }
+
+  // First telemetry after connecting: apply the saved A/M mode and send what differs.
+  _restoreState(telemetry) {
+    this._restorePending = false;
+    if (!restoreEnabled()) return;
+    const prefs = loadPrefs();
+    if (prefs.auto === false) { this.gearbox.setClosed(); this._updateModeBadge(); }
+    else if (prefs.auto === true) { this.gearbox.setOpen(); this._updateModeBadge(); }
+    const cmds = restoreCommands(prefs, telemetry);
+    debugLog.log('ui', 'restore state', { prefs, commands: cmds.length });
+    for (const c of cmds) this._sendControl(c);
+    if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear)) this.gearbox.setGear(prefs.gear);
+  }
+
   _startBleTelemetry() {
     if (!this.ble || !this.ble.connected) return;
     this._stopBleTelemetry();
@@ -180,6 +200,7 @@ export class Dashboard {
     this.connected = true;
     this.gearbox.setConnectionState(true);
     this.gearbox.setWakeLock(wakeLock.active);
+    this._restorePending = true;
     this._setStatus('Connected', 'connected');
   }
 
@@ -240,6 +261,7 @@ export class Dashboard {
     if (!telemetry) return;
     this._lastTelemetry = telemetry;
     if (extended) this._lastExtended = extended;
+    if (this._restorePending && !this.demoMode) this._restoreState(telemetry);
 
     // Smoothed deceleration of the real speed (km/h per s), used to infer regen: the scooter
     // reports 0 A / 0 W while coasting, never negative values.
@@ -662,7 +684,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -805,6 +827,7 @@ export class Dashboard {
           }
           this._setHGateGear(g);
           this._updateModeBadge();
+          this._savePref({ auto: false, gear: g });
           this._sendControl(controls.setRidingMode(g));
         });
       }
@@ -814,6 +837,7 @@ export class Dashboard {
     if (r.gearManualBtn) {
       r.gearManualBtn.addEventListener('click', () => {
         this.gearbox.setClosed();
+        this._savePref({ auto: false, gear: this.gearbox.gear });
         if (this.simulator) this.simulator.setGearboxMode('Closed');
         this._updateModeBadge();
       });
@@ -821,6 +845,7 @@ export class Dashboard {
     if (r.gearAutoBtn) {
       r.gearAutoBtn.addEventListener('click', () => {
         this.gearbox.setOpen();
+        this._savePref({ auto: true });
         if (this.simulator) this.simulator.setGearboxMode('Open');
         this._updateModeBadge();
       });
@@ -831,6 +856,7 @@ export class Dashboard {
       r.drive1wdBtn.addEventListener('click', () => {
         this.driveMode = 0;
         this._updateDrivePills();
+        this._savePref({ drive: 0 });
         this._sendControl(controls.driveMode(0));
       });
     }
@@ -838,6 +864,7 @@ export class Dashboard {
       r.drive2wdBtn.addEventListener('click', () => {
         this.driveMode = 1;
         this._updateDrivePills();
+        this._savePref({ drive: 1 });
         this._sendControl(controls.driveMode(1));
       });
     }
@@ -850,6 +877,7 @@ export class Dashboard {
         if (this.demoMode && this.simulator) {
           this.simulator.setCruise(this.cruiseOn);
         }
+        this._savePref({ cruise: this.cruiseOn });
         this._sendControl(controls.cruise(this.cruiseOn));
       });
     }
@@ -862,6 +890,7 @@ export class Dashboard {
           this.simulator.setEbrake(this.ebrakeLevel);
         }
         this._updateTopButtons();
+        this._savePref({ ebrake: this.ebrakeLevel });
         this._sendControl(controls.ebrake(this.ebrakeLevel));
       });
     }
@@ -881,6 +910,7 @@ export class Dashboard {
       r.lightBtn.addEventListener('click', () => {
         this.headlightOn = !this.headlightOn;
         this._updateTopButtons();
+        this._savePref({ light: this.headlightOn });
         this._sendControl(controls.light(this.headlightOn));
       });
     }
@@ -1029,6 +1059,20 @@ export class Dashboard {
     if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
     if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
     if (r.debugClearBtn) r.debugClearBtn.addEventListener('click', () => debugLog.clear());
+    if (r.restoreStateBtn) {
+      const syncRestore = () => {
+        const on = restoreEnabled();
+        r.restoreStateBtn.textContent = `Restore last state on connect: ${on ? 'ON' : 'off'}`;
+        r.restoreStateBtn.setAttribute?.('aria-pressed', String(on));
+        r.restoreStateBtn.classList?.toggle('active', on);
+      };
+      r.restoreStateBtn.addEventListener('click', () => {
+        setRestoreEnabled(!restoreEnabled());
+        syncRestore();
+        debugLog.log('ui', `restore last state ${restoreEnabled() ? 'on' : 'off'}`);
+      });
+      syncRestore();
+    }
     debugLog.onChange(sync);
     sync();
     if (typeof document !== 'undefined' && document.addEventListener) {
@@ -1049,7 +1093,13 @@ export class Dashboard {
 
   async _toggleConnection() {
     if (this.demoMode || !this.ble) return;
-    if (this._connectBusy) { debugLog.log('ui', 'connect ignored: already connecting'); return; }
+    if (this._connectBusy) {
+      // second tap while connecting = cancel (the system dialog / GATT connect can hang)
+      debugLog.log('ui', 'connect tapped while connecting: cancel');
+      this.ble.cancelConnect?.();
+      this._setStatus('Connect cancelled', '');
+      return;
+    }
     try {
       if (!this.ble.connected) {
         this._connectBusy = true;
@@ -1071,7 +1121,7 @@ export class Dashboard {
         this._setStatus('Offline', '');
       }
     } catch (err) {
-      this._setStatus('BLE error: ' + err.message, 'error');
+      if (!this.ble.intentionalDisconnect) this._setStatus('BLE error: ' + err.message, 'error');
     } finally {
       this._connectBusy = false;
     }

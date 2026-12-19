@@ -1048,7 +1048,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v17'"));
+  assert.ok(sw.includes("'ix7pro-de-v18'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1099,5 +1099,41 @@ test('Dashboard energy flow: idle noise is not throttle; regen is inferred from 
     assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
   } finally {
     Date.now = realNow;
+  }
+});
+
+test('Dashboard restores saved state on connect only when the toggle is on; saves user actions', async () => {
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const tel = {
+    lights: 0, brake: false, locked: false, battery: 90, speed: 0, speedLimit: 20, speedMode: 0, unit: 0,
+    twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20,
+    controller: 0x20, country: 3, meterSupplier: 3,
+  };
+  try {
+    mem.set('ix7.prefs', JSON.stringify({ light: true, drive: 1, ebrake: 3, cruise: false, auto: false, gear: 2 }));
+    const { map, doc } = makeMockDomFromHtml();
+    const dash = new Dashboard({ el: doc });
+    dash.init();
+    assert.match(map.get('restoreStateBtn').textContent, /off/);
+    const sent = [];
+    dash._sendControl = (c) => { sent.push(c.cmd); return Promise.resolve(); };
+
+    // toggle off (default): nothing restored
+    dash._restorePending = true;
+    dash._onTelemetry({ telemetry: tel });
+    assert.deepEqual(sent, []);
+    assert.equal(dash._restorePending, false);
+
+    // toggle on
+    await map.get('restoreStateBtn').dispatch('click');
+    assert.equal(mem.get('ix7.restore'), '1');
+    assert.match(map.get('restoreStateBtn').textContent, /ON/);
+    dash._restorePending = true;
+    dash._onTelemetry({ telemetry: tel });
+    assert.deepEqual(sent.sort(), [0x33, 0x35, 0x37, 0x3b].sort());
+    assert.equal(dash.gearbox.mode, 'Closed');
+  } finally {
+    delete globalThis.localStorage;
   }
 });
