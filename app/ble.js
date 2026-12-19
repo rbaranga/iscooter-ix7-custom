@@ -418,7 +418,14 @@ export class Ble {
     if (this._lastRx && t - this._lastRx > 1500) debugLog.log('ble', `rx gap ${t - this._lastRx} ms`);
     this._lastRx = t;
     if (!frame) { debugLog.log('rx', 'bad frame (crc/format)', hex(b)); return; }
-    if (frame.cmd !== 0x20 && frame.cmd !== 0x21) debugLog.log('rx', `cmd=0x${frame.cmd.toString(16)} type=0x${frame.type.toString(16)}`, hex(b));
+    // Full raw capture of EVERY frame (0x20/0x21 telemetry included), so an unknown flag such as the
+    // alarm shows up in the log. A frame identical to the previous one of its cmd is logged at most every 10 s.
+    const hx = hex(b);
+    const seen = (this._rxSeen ||= {})[frame.cmd];
+    if (!seen || seen.hex !== hx || t - seen.t >= 10000) {
+      this._rxSeen[frame.cmd] = { hex: hx, t };
+      debugLog.log('rx', `cmd=0x${frame.cmd.toString(16)} type=0x${frame.type.toString(16)}`, hx);
+    }
     // Match incoming frame to a pending write confirmation by cmd
     const idx = this.pending.findIndex((item) => item.frame[2] === frame.cmd);
     if (idx >= 0) {

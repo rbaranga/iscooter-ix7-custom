@@ -16,11 +16,11 @@ test('DebugLog is silent until enabled, then records timestamped lines', () => {
   assert.equal(d.lines.length, 0);
 });
 
-test('DebugLog keeps only the newest 3000 lines', () => {
+test('DebugLog keeps only the newest 20000 lines', () => {
   const d = new DebugLog();
   d.enabled = true;
-  for (let i = 0; i < 3100; i++) d.log('t', `n${i}`);
-  assert.equal(d.lines.length, 3000);
+  for (let i = 0; i < 20100; i++) d.log('t', `n${i}`);
+  assert.equal(d.lines.length, 20000);
   assert.ok(d.lines[0].endsWith('n100'));
   d.flush();
 });

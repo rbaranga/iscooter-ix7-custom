@@ -5,8 +5,8 @@
 
 const FLAG_KEY = 'ix7.debug.enabled';
 const DATA_KEY = 'ix7.debug.lines';
-const MAX_LINES = 3000;
-const SAVE_DELAY_MS = 1000;
+const MAX_LINES = 20000; // about 2 MB: a full ride with every changed frame
+const SAVE_DELAY_MS = 3000;
 
 function store() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }

@@ -677,3 +677,18 @@ test('connect retries without a cap until it works, and reports each attempt', a
   assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7, 8]);
   await ble.disconnect();
 });
+
+
+test('rx log: every changed frame (incl. 0x20/0x21) is captured raw; identical repeats are not', async () => {
+  const { debugLog } = await import('../app/debuglog.js');
+  debugLog.enabled = true; debugLog.lines = [];
+  const ble = new Ble();
+  ble.connected = true;
+  const f1 = buildFrame(0x20, 0x03, new Uint8Array(18));
+  const p2 = new Uint8Array(18); p2[2] = 0x04;
+  const f2 = buildFrame(0x20, 0x03, p2);
+  ble._onFrame(f1); ble._onFrame(f1); ble._onFrame(f2);
+  const rx = debugLog.lines.filter((l) => l.includes('[rx] cmd=0x20'));
+  assert.equal(rx.length, 2);
+  debugLog.enabled = false; debugLog.lines = [];
+});
