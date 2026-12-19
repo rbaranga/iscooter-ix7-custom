@@ -4,7 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
-import { estimateRange, makeConsumption } from './range.js';
+import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
@@ -246,6 +246,7 @@ export class Dashboard {
     this.gearbox.setWakeLock(wakeLock.active);
     this._restorePending = true;
     this._restoreSince = null;
+    this._ambientC = undefined; // re-read the motor temperature on each connect
     this._setStatus('Connected', 'connected');
   }
 
@@ -371,6 +372,11 @@ export class Dashboard {
   _trackConsumption(t, ext) {
     if (this.demoMode || !ext || ext === this._consExt) return;
     this._consExt = ext;
+    // outside temperature = motor temperature of the first reading after connecting, if plausible (<= 30 C)
+    if (this._ambientC === undefined) {
+      this._ambientC = plausibleAmbient(ext.motorTemp) ? ext.motorTemp : null;
+      debugLog.log('ui', 'range: ambient temperature from motor at connect', { motorTemp: ext.motorTemp, used: this._ambientC });
+    }
     if (!this.cons) {
       let saved; try { saved = JSON.parse(localStorage.getItem('ix7.cons') || 'null'); } catch { /* none */ }
       this.cons = makeConsumption(saved || undefined);
@@ -466,9 +472,9 @@ export class Dashboard {
     if (r.trip) r.trip.textContent = ext ? (ext.trip * f).toFixed(1) + ` ${distLabel}` : `— ${distLabel}`;
     if (r.range || r.consumption) {
       const wk = this.cons && this.cons.whKm();
-      const rg = estimateRange({ soc: t.battery, whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode });
+      const rg = estimateRange({ soc: t.battery, whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
       const km = (v) => Math.round(v * f);
-      if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}` : '—';
+      if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
       if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
     }
     if (r.odo) r.odo.textContent = ext ? Math.round(ext.odo * f) + ` ${distLabel}` : `— ${distLabel}`;
