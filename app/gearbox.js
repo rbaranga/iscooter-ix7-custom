@@ -5,8 +5,8 @@
 // for DE.1.00 and scale proportionally with any positive max speed.
 // Upshifts use fixed speed points. Downshifts are quicker, so the gear has already
 // dropped when the rider re-accelerates (a too-high gear kicks the scooter):
-//  - while the rider is slowing down, drop a gear as soon as speed is inside the lower
-//    gear's range (its speed limit minus 0.3 km/h), not only at the old, lower point;
+//  - while the rider is slowing down, drop a gear 1.0 km/h below the upshift point
+//    (always-on points are 1.5 km/h below), not only at the old, lower point;
 //  - look 0.4 s ahead on the measured deceleration;
 //  - short 200 ms dwell, and several gears at once.
 // At steady speed or while accelerating only the old, lower points apply. An upshift
@@ -18,8 +18,10 @@
 
 const DEFAULT_UP = [5.0, 9.0, 14.0];   // upshift from gear 0, 1, 2
 const DEFAULT_DOWN = [3.5, 7.5, 12.5]; // always-on downshift points to gear 0, 1, 2 (indexed by from-1)
-const GEAR_CAPS = [6, 10, 15];         // speed limit of gears 0, 1, 2 (km/h at max speed 20)
-const CAP_MARGIN = 0.3;                // while slowing: downshift at lower-gear limit - margin
+const SLOW_HYST = 1.0;                 // while slowing: downshift at upshift point - this (km/h).
+                                       // Must stay > 0.5: with less, cruising at the upshift point
+                                       // flaps down/up/down, and every upshift under load kicks.
+const UP_AFTER_DOWN_MS = 1500;         // after a downshift, no upshift before this
 const DECEL_MIN = 0.4;                 // km/h per s that counts as "slowing down" 
 const DWELL_MS = 700;           // min time between shifts after an upshift / emergency drop
 const DOWN_DWELL_MS = 200;      // min time before a downshift (700 ms right after an upshift)
@@ -75,7 +77,7 @@ export class Gearbox {
         if (canShift && now - this.emergencySince >= DWELL_MS) {
           this.gear = 0;
           this.lastShift = now;
-          this.lastDir = -1;
+          this.lastDir = 0; // standstill: a take-off may upshift after the normal dwell
           this.emergencySince = null;
           return { gear: this.gear, mode: this.mode };
         }
@@ -102,13 +104,14 @@ export class Gearbox {
 
     // Should the gear drop below `g` (g >= 1)?
     const dropBelow = (g) => predicted <= down[g - 1] ||
-      (slowing && predicted <= GEAR_CAPS[g - 1] * scale - CAP_MARGIN);
+      (slowing && predicted <= up[g - 1] - SLOW_HYST * scale);
 
     if (canShift) {
       const sinceShift = now - this.lastShift;
       const downDwell = this.lastDir > 0 ? DWELL_MS : DOWN_DWELL_MS;
       const wantsUp = speedKmh >= up[this.gear] && !slowing && throttle !== false;
-      if (this.gear < 3 && sinceShift >= DWELL_MS && wantsUp) {
+      const upDwell = this.lastDir < 0 ? UP_AFTER_DOWN_MS : DWELL_MS;
+      if (this.gear < 3 && sinceShift >= upDwell && wantsUp) {
         this.gear++;
         this.lastShift = now;
         this.lastDir = 1;

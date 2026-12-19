@@ -228,6 +228,10 @@ export class Ble {
     if (!device) {
       throw new Error('no BLE device');
     }
+    if (this.connecting) {
+      debugLog.log('ble', 'connect ignored: attempt already running');
+      throw new Error('connect already in progress');
+    }
     const hasTransport = this.transport && typeof this.transport.connect === 'function';
     const hasGatt = device.gatt && typeof device.gatt.connect === 'function';
     if (!hasTransport && !hasGatt) {

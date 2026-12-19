@@ -1073,3 +1073,32 @@ test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle 
   sim.step(0.1, 0);
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 });
+
+test('Dashboard energy flow: idle noise is not throttle; regen is inferred from deceleration without throttle', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const tel = (speed) => ({
+    lights: 0, brake: false, locked: false, battery: 90, speed, speedLimit: 20, speedMode: 3, unit: 0,
+    twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20,
+    controller: 0x20, country: 3, meterSupplier: 3,
+  });
+  const ext = (power, current) => ({ voltage: 53, current, power, trip: 1, odo: 19, motorTemp: 20 });
+  const realNow = Date.now;
+  let now = 1000;
+  Date.now = () => now;
+  try {
+    // steady 20 km/h with idle noise (0.1 A / 5.4 W, as on the real scooter): idle
+    for (let i = 0; i < 4; i++) { now += 500; dash._onTelemetry({ telemetry: tel(20), extended: ext(5.4, 0.1) }); }
+    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
+    // throttle: consume
+    now += 500; dash._onTelemetry({ telemetry: tel(20), extended: ext(600, 11) });
+    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'consume');
+    // coasting down 3 km/h/s, controller reports 0 A / 0 W: inferred regen
+    let v = 20;
+    for (let i = 0; i < 4; i++) { now += 500; v -= 1.5; dash._onTelemetry({ telemetry: tel(v), extended: ext(0, 0) }); }
+    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
+  } finally {
+    Date.now = realNow;
+  }
+});

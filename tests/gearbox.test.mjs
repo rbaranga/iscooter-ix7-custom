@@ -126,13 +126,26 @@ function gearboxInGear(gear) {
   return g;
 }
 
-test('Open: while slowing, downshift happens inside the lower gear range (before the old low points)', () => {
-  // gear 2 (limit 15) slowing from 12 km/h at 2 km/h/s: must reach gear 1 while still well above old 7.5 point
+test('Open: while slowing, downshift happens 1 km/h below the upshift point (earlier than the old 7.5)', () => {
+  // gear 2 slowing from 12 km/h at 2 km/h/s
   const g = gearboxInGear(2);
-  const out = ride(g, 1000, [12, 11.8, 11.6, 11.4, 11.2, 11, 10.8, 10.6, 10.4, 10.2, 10, 9.8, 9.6, 9.4, 9.2, 9]);
+  const out = ride(g, 1000, [12, 11.8, 11.6, 11.4, 11.2, 11, 10.8, 10.6, 10.4, 10.2, 10, 9.8, 9.6, 9.4, 9.2, 9, 8.8, 8.6, 8.4, 8.2, 8]);
   const drop = out.find((o) => o.gear === 1);
   assert.ok(drop, 'downshifts to gear 1');
-  assert.ok(drop.v >= 9.5, `dropped at ${drop.v}, expected while still >= 9.5 (old logic waited for 7.5)`);
+  assert.ok(drop.v >= 8.3 && drop.v <= 9, `dropped at ${drop.v}, expected ~8.8 (upshift 9 - 1.0 + look-ahead); old logic waited for 7.5`);
+});
+
+test('Open: cruising at the upshift point does not flap (log 2026-12-19: 14.5 km/h, gear 2<->3 every 3 s)', () => {
+  const g = gearboxInGear(3);
+  let now = 0, shifts = 0, prev = 3;
+  // 40 s around 14-15.3 km/h, wobbling, partly slowing, partly with throttle
+  for (let i = 0; i < 400; i++) {
+    now += 100;
+    const v = 14.6 + 0.7 * Math.sin(i / 8);
+    const gear = g.update(v, 20, now, Math.cos(i / 8) > 0).gear;
+    if (gear !== prev) { shifts++; prev = gear; }
+  }
+  assert.ok(shifts <= 1, `shifts: ${shifts}`);
 });
 
 test('Open: steady speed and acceleration keep the old low downshift points (no flapping after upshift)', () => {

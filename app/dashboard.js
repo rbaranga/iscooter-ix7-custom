@@ -20,6 +20,11 @@ const H_GATE_COORDS = [
   { x: 45, y: 45 },   // 3: Gear 4 (bottom-right)
 ];
 const SHIFTER_ANIM_MS = 220;
+// Idle readings from the real scooter are about 0.1 A / 5 W, so "throttle" needs clearly more.
+const THROTTLE_W = 20;
+const THROTTLE_A = 0.5;
+const REGEN_DECEL = 1.0; // km/h per s: slowing at least this fast without throttle counts as regen
+
 // Temperature gauge gradient stops (must match .subSpeedFill in styles.css): [% of 0-80 °C, r, g, b]
 const TEMP_STOPS = [[0, 0, 212, 255], [35, 0, 245, 160], [70, 255, 210, 31], [100, 255, 68, 68]];
 
@@ -192,11 +197,13 @@ export class Dashboard {
       const t = Telemetry.parse(raw);
       if (!t) return;
       this._lastTelemetry = t;
+      this._rawHex20 = Array.from(raw, (x) => x.toString(16).padStart(2, '0')).join('');
       this._onTelemetry({ frame: raw, telemetry: t, extended: this._lastExtended });
     } else if (frame.cmd === 0x21) {
       const ext = Telemetry.parseExtended(raw);
       if (!ext) return;
       this._lastExtended = ext;
+      this._rawHex21 = Array.from(raw, (x) => x.toString(16).padStart(2, '0')).join('');
       if (this._lastTelemetry) {
         this._onTelemetry({ telemetry: this._lastTelemetry, extended: ext });
       }
@@ -230,6 +237,17 @@ export class Dashboard {
     this._lastTelemetry = telemetry;
     if (extended) this._lastExtended = extended;
 
+    // Smoothed deceleration of the real speed (km/h per s), used to infer regen: the scooter
+    // reports 0 A / 0 W while coasting, never negative values.
+    const tNow = Date.now();
+    if (this._spdPrev && tNow - this._spdPrev.t >= 50 && tNow - this._spdPrev.t <= 1500) {
+      const inst = (this._spdPrev.v - telemetry.speed) / ((tNow - this._spdPrev.t) / 1000);
+      this._decelKmhS = 0.6 * (this._decelKmhS || 0) + 0.4 * inst;
+    } else if (!this._spdPrev || tNow - this._spdPrev.t > 1500) {
+      this._decelKmhS = 0;
+    }
+    if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
+
     this.locked = telemetry.locked;
     this.cruiseOn = telemetry.cruise;
     this.ebrakeLevel = telemetry.ebrake;
@@ -248,12 +266,18 @@ export class Dashboard {
       if (this.gearbox.mode === 'Open') {
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
-        const throttle = ext ? (ext.power > 5 || ext.current > 0.1) : undefined; // same rule as the energy flow
+        const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
         const gb = this.gearbox.update(telemetry.speed, reportedMax, undefined, throttle);
         if (gb.gear !== prevGear) {
           debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
+          this._lastGearSent = Date.now();
+          this._sendControl(controls.setRidingMode(gb.gear));
+        } else if (this.gearbox.wakeLock && telemetry.speedMode !== gb.gear && Date.now() - (this._lastGearSent || 0) > 2500) {
+          // a gear write was lost (confirmation timeouts in the log): the scooter is in another gear
+          debugLog.log('gear', `resync: scooter mode ${telemetry.speedMode}, gearbox ${gb.gear}`);
+          this._lastGearSent = Date.now();
           this._sendControl(controls.setRidingMode(gb.gear));
         }
       }
@@ -270,6 +294,7 @@ export class Dashboard {
         speed: telemetry.speed, mode: telemetry.speedMode, limit: telemetry.speedLimit, bat: telemetry.battery,
         brake: telemetry.brake, locked: telemetry.locked, drive: telemetry.twoWheelDrive ? '2wd' : '1wd',
         gearboxGear: this.gearbox.gear, gearboxMode: this.gearbox.mode, wakeLock: wakeLock.active,
+        decel: Number((this._decelKmhS || 0).toFixed(2)), raw20: this._rawHex20, raw21: this._rawHex21,
         ...(extended || this._lastExtended ? { V: (extended || this._lastExtended).voltage, A: (extended || this._lastExtended).current, W: (extended || this._lastExtended).power, tempC: (extended || this._lastExtended).motorTemp } : {}),
       });
     }
@@ -339,8 +364,9 @@ export class Dashboard {
     // Energy flow animation state
     let flow = 'idle';
     if (ext) {
-      if (ext.power > 5 || ext.current > 0.1) flow = 'consume';
+      if (ext.power > THROTTLE_W || ext.current > THROTTLE_A) flow = 'consume';
       else if (ext.power < -5 || ext.current < -0.1) flow = 'regen';
+      else if (!this.demoMode && (this._decelKmhS || 0) >= REGEN_DECEL) flow = 'regen'; // inferred
     }
     if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
 
@@ -958,8 +984,11 @@ export class Dashboard {
 
   async _toggleConnection() {
     if (this.demoMode || !this.ble) return;
+    if (this._connectBusy) { debugLog.log('ui', 'connect ignored: already connecting'); return; }
     try {
       if (!this.ble.connected) {
+        this._connectBusy = true;
+        this._setStatus('Connecting…', 'warn');
         const device = await this.ble.scan();
         await this.ble.connect(device);
         this._startBleTelemetry();
@@ -978,6 +1007,8 @@ export class Dashboard {
       }
     } catch (err) {
       this._setStatus('BLE error: ' + err.message, 'error');
+    } finally {
+      this._connectBusy = false;
     }
     this._updateModeUI();
   }
@@ -1027,6 +1058,7 @@ export class Dashboard {
       await this.ble.write(ctl.cmd, ctl.type, ctl.payload);
     } catch (err) {
       debugLog.log('ui', `write failed cmd=0x${ctl.cmd.toString(16)}`, err.message);
+      if (err.message === 'confirmation timeout') return; // frequent on a busy link; gear writes are re-sent by the resync above
       this._setStatus('Write failed: ' + err.message, 'error');
     }
   }
