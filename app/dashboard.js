@@ -4,6 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
+import { alertUser, requestNotificationPermission, ParkGuard } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -110,6 +111,7 @@ export class Dashboard {
     this._wireDebug();
     if (this._refs.appVersion) this._refs.appVersion.textContent = APP_VERSION;
     this._wireRide();
+    this._wireAlerts();
     this._wireFit();
     this._wireViewport();
     this._wireHistory();
@@ -207,6 +209,22 @@ export class Dashboard {
     if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear)) this.gearbox.setGear(prefs.gear);
   }
 
+  // Debug aid for finding the scooter's alarm flag: log every change of the bytes of the 0x20 frame that
+  // are not speed/battery/limit (those change all the time). Park the scooter, trigger the alarm, read the log.
+  _watchFrameBytes() {
+    const hex = this._rawHex20;
+    if (!hex || !debugLog.enabled) return;
+    const bytes = hex.match(/../g).map((x) => parseInt(x, 16));
+    const prev = this._prevFrameBytes;
+    this._prevFrameBytes = bytes;
+    if (!prev || prev.length !== bytes.length) return;
+    const skip = new Set([8, 9, 10, 11, 12, 13]); // battery, speed, avg speed, remaining charge, limit, high bits
+    for (let i = 5; i < bytes.length - 2; i++) {
+      if (skip.has(i) || bytes[i] === prev[i]) continue;
+      debugLog.log('tel', `frame byte ${i} changed`, `0x${prev[i].toString(16).padStart(2, '0')} -> 0x${bytes[i].toString(16).padStart(2, '0')} (speed ${this._lastTelemetry ? this._lastTelemetry.speed : '?'})`);
+    }
+  }
+
   _startBleTelemetry() {
     if (!this.ble || !this.ble.connected) return;
     this._stopBleTelemetry();
@@ -289,6 +307,8 @@ export class Dashboard {
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
+    if (this.guard && !this.demoMode) this.guard.setSpeed(telemetry.speed);
+    this._watchFrameBytes();
     this.locked = telemetry.locked;
     if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
     if (!this._holds('ebrake', telemetry.ebrake)) this.ebrakeLevel = telemetry.ebrake;
@@ -710,7 +730,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1010,6 +1030,49 @@ export class Dashboard {
       r.brakeBtn.addEventListener('pointerup', this._onBrake);
       r.brakeBtn.addEventListener('pointerleave', this._onBrake);
     }
+  }
+
+  // Alerts card: parked guard (phone motion) and a test button.
+  _wireAlerts() {
+    const r = this._refs;
+    this.guard = new ParkGuard({
+      onTrigger: ({ mag }) => {
+        debugLog.log('alert', 'parked guard triggered', { mag: Number(mag.toFixed(2)) });
+        if (r.guardInfo) r.guardInfo.textContent = `Moved at ${new Date().toLocaleTimeString()} - guard re-arms after 15 s of stillness.`;
+        alertUser('Scooter moved', 'The phone mounted on it detected movement.');
+      },
+    });
+    this._onGuardMotion = (e) => {
+      const a = e.acceleration;
+      if (a && a.x !== null) this.guard.addMotion(Math.hypot(a.x, a.y, a.z), Date.now());
+    };
+    const sync = () => {
+      if (!r.guardToggleBtn) return;
+      r.guardToggleBtn.textContent = `Parked guard: ${this.guard.enabled ? (this.guard.armed ? 'ARMED' : 'ON') : 'off'}`;
+      r.guardToggleBtn.setAttribute?.('aria-pressed', String(this.guard.enabled));
+      r.guardToggleBtn.classList?.toggle('active', this.guard.enabled);
+    };
+    if (r.guardToggleBtn) {
+      r.guardToggleBtn.addEventListener('click', async () => {
+        const on = !this.guard.enabled;
+        this.guard.setEnabled(on);
+        if (typeof window !== 'undefined' && window.addEventListener) {
+          if (on) { window.addEventListener('devicemotion', this._onGuardMotion); await requestNotificationPermission(); }
+          else window.removeEventListener('devicemotion', this._onGuardMotion);
+        }
+        sync();
+      });
+      const iv = setInterval(sync, 2000);
+      iv.unref?.(); // do not keep Node (tests) alive
+    }
+    if (r.alertTestBtn) {
+      r.alertTestBtn.addEventListener('click', async () => {
+        await requestNotificationPermission();
+        const used = await alertUser('Test alert', 'Vibration, sound and notification test.');
+        if (r.guardInfo) r.guardInfo.textContent = `Test alert sent via: ${used.join(', ') || 'nothing available'}.`;
+      });
+    }
+    sync();
   }
 
   // Ride recorder card (Settings). Off by default; the choice is remembered.

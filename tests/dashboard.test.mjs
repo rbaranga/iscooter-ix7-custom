@@ -1049,7 +1049,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v20'"));
+  assert.ok(sw.includes("'ix7pro-de-v21'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1208,4 +1208,18 @@ test('Dashboard: ride recorder toggle in Settings, stats render from scooter spe
   assert.match(map.get('rideToggleBtn').textContent, /off/);
   await map.get('rideResetBtn').dispatch('click');
   assert.equal(map.get('rideMax').textContent, '—');
+});
+
+test('Dashboard: parked guard toggle and test alert button exist and work without sensors', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  assert.match(map.get('guardToggleBtn').textContent, /off/);
+  await map.get('guardToggleBtn').dispatch('click');
+  assert.equal(dash.guard.enabled, true);
+  assert.match(map.get('guardToggleBtn').textContent, /ON/);
+  await map.get('alertTestBtn').dispatch('click');
+  assert.match(map.get('guardInfo').textContent, /Test alert sent via/);
+  await map.get('guardToggleBtn').dispatch('click');
+  assert.equal(dash.guard.enabled, false);
 });

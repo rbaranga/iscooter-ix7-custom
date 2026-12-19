@@ -75,3 +75,13 @@ Settings → *Debug log* switches on a local log (BLE connect attempts, link los
 ## Landscape
 
 On phones in landscape the speedometer and battery sit on the left, the gearbox and info cards on the right.
+
+
+## Phone sensors and alerts (Settings)
+
+- **Ride (phone sensors):** GPS distance and climb, scooter speed stats, accelerometer smoothness and "kicks"
+  (a jerk spike within 1.5 s after a gear shift is logged to the debug log as `[ride] shift kick`).
+- **Alerts:** *Parked guard* arms after the phone is still for 15 s and vibrates, beeps and notifies when it is
+  moved. It only works while the app is open. *Test alert* checks vibration, sound and notification.
+- **Finding the scooter's own alarm flag:** with the debug log on, park the scooter, trigger the alarm and download
+  the log; changes of the unmapped bytes of the 0x20 frame appear as `[tel] frame byte N changed`.

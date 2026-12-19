@@ -1,2 +1,2 @@
 // Bump on every release (also bump CACHE_NAME in sw.js and "version" in package.json).
-export const APP_VERSION = '1.1.4';
+export const APP_VERSION = '1.2.0';
