@@ -4,7 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
-import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, isScooterAlarm } from './alerts.js';
+import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -196,17 +196,33 @@ export class Dashboard {
     savePrefs(patch);
   }
 
-  // First telemetry after connecting: apply the saved A/M mode and send what differs.
+  // After connecting: bring the scooter to the saved state. Chrome's link is flaky for the first ~2 s
+  // (log 2026-12-19: 4 of 5 restore writes sent at once after connect got no confirmation), so wait,
+  // send only what differs, and repeat (max 4 rounds, 2 s apart) until the telemetry matches.
   _restoreState(telemetry) {
-    this._restorePending = false;
-    if (!restoreEnabled()) return;
+    if (!restoreEnabled()) { this._restorePending = false; return; }
+    const now = Date.now();
     const prefs = loadPrefs();
-    if (prefs.auto === false) { this.gearbox.setClosed(); this._updateModeBadge(); }
-    else if (prefs.auto === true) { this.gearbox.setOpen(); this._updateModeBadge(); }
+    if (this._restoreSince == null) {
+      this._restoreSince = now;
+      this._restoreTries = 0;
+      this._restoreNext = 0;
+      if (prefs.auto === false) { this.gearbox.setClosed(); this._updateModeBadge(); }
+      else if (prefs.auto === true) { this.gearbox.setOpen(); this._updateModeBadge(); }
+      if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear)) this.gearbox.setGear(prefs.gear);
+    }
+    const delay = this._restoreDelayMs ?? 1500;
+    if (now - this._restoreSince < delay || now < this._restoreNext) return;
     const cmds = restoreCommands(prefs, telemetry);
-    debugLog.log('ui', 'restore state', { prefs, commands: cmds.length });
+    if (!cmds.length || this._restoreTries >= 4) {
+      debugLog.log('ui', cmds.length ? 'restore state gave up' : 'restore state done', { rounds: this._restoreTries });
+      this._restorePending = false;
+      return;
+    }
+    this._restoreTries++;
+    this._restoreNext = now + 2000;
+    debugLog.log('ui', 'restore state', { round: this._restoreTries, prefs, commands: cmds.length });
     for (const c of cmds) this._sendControl(c);
-    if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear)) this.gearbox.setGear(prefs.gear);
   }
 
   // Debug aid for finding the scooter's alarm flag: log every change of the bytes of the 0x20 frame that
@@ -233,6 +249,7 @@ export class Dashboard {
     this.gearbox.setConnectionState(true);
     this.gearbox.setWakeLock(wakeLock.active);
     this._restorePending = true;
+    this._restoreSince = null;
     this._setStatus('Connected', 'connected');
   }
 
@@ -307,7 +324,7 @@ export class Dashboard {
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
-    if (!this.demoMode) this._checkAlarm(telemetry);
+    if (!this.demoMode) this._checkAlarm(telemetry, extended);
     this._watchFrameBytes();
     this.locked = telemetry.locked;
     if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
@@ -733,7 +750,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1068,16 +1085,18 @@ export class Dashboard {
     sync();
   }
 
-  _checkAlarm(t) {
+  _checkAlarm(t, extended) {
+    if (!this._alarm) this._alarm = new AlarmDetector();
     const now = Date.now();
-    const alarm = isScooterAlarm(t);
-    if (alarm && !this._alarmPrev && this.alarmAlertOn && now - (this._alarmAt || 0) > 15000) {
+    if (extended && extended !== this._alarmExt) { this._alarmExt = extended; this._alarmOn = this._alarm.update(t.locked, extended, now); } // fresh 0x21 frames only
+    else if (!t.locked) this._alarmOn = this._alarm.update(false, null, now);
+    if (this._alarmOn && !this._alarmPrev && this.alarmAlertOn && now - (this._alarmAt || 0) > 15000) {
       this._alarmAt = now;
-      debugLog.log('alert', 'scooter alarm', { fault: t.fault, locked: t.locked });
+      debugLog.log('alert', 'scooter alarm (locked, moved)', { W: extended && extended.power, A: extended && extended.current });
       if (this._refs.guardInfo) this._refs.guardInfo.textContent = `Scooter alarm at ${new Date().toLocaleTimeString()}.`;
-      alertUser('Scooter alarm', 'The scooter alarm was triggered.');
+      alertUser('Scooter alarm', 'The scooter was moved while locked.');
     }
-    this._alarmPrev = alarm;
+    this._alarmPrev = this._alarmOn;
   }
 
   // Ride recorder card (Settings). Off by default; the choice is remembered.
@@ -1144,6 +1163,16 @@ export class Dashboard {
 
   // System Back: Settings -> main screen; main screen -> ask before leaving the app.
   // History: [root] [app]; Settings adds [settings] on top.
+  _toast(msg) {
+    const el = this._refs && this._refs.toast;
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { el.hidden = true; }, 2000);
+    this._toastTimer.unref?.();
+  }
+
   _wireHistory() {
     if (typeof history === 'undefined' || typeof window === 'undefined' || !window.addEventListener) return;
     try {
@@ -1154,13 +1183,17 @@ export class Dashboard {
       const kind = e.state && e.state.ix7;
       const r = this._refs;
       if (kind === 'root') {
-        const ok = typeof confirm === 'function' ? confirm('Exit the app?') : true;
-        if (ok) {
-          // Leaving root does nothing in an installed app (nothing before it): close the window.
-          history.back();
-          setTimeout(() => { try { window.close(); } catch { /* not allowed */ } }, 150);
-          return;
+        // Double Back to exit. A confirm() dialog could not leave the app (nothing before the first
+        // history entry) and re-prompted on quick repeats.
+        const now = Date.now();
+        if (now < (this._exitArmedUntil || 0)) {
+          this._exitArmedUntil = 0;
+          try { window.close(); } catch { /* not allowed */ }
+          this._toast('Press Back once more to exit');
+          return; // stay on the root entry: the next Back leaves the app
         }
+        this._exitArmedUntil = now + 2000;
+        this._toast('Press Back again to exit');
         history.pushState({ ix7: 'app' }, '');
       } else if (r.settingsView && !r.settingsView.hidden) {
         this._closeSettings();

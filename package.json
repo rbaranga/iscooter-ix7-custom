@@ -1,7 +1,7 @@
 {
   "name": "iscooter-ix7-custom",
   "type": "module",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "iScooter iX7 Pro custom PWA (iX7Pro-DE, DE.1.00, protocol 1.01)",
   "scripts": {

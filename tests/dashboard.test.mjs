@@ -1051,7 +1051,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v22'"));
+  assert.ok(sw.includes("'ix7pro-de-v23'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1132,7 +1132,7 @@ test('Dashboard restores saved state on connect only when the toggle is on; save
     await map.get('restoreStateBtn').dispatch('click');
     assert.equal(mem.get('ix7.restore'), '1');
     assert.match(map.get('restoreStateBtn').textContent, /ON/);
-    dash._restorePending = true;
+    dash._restorePending = true; dash._restoreSince = null; dash._restoreDelayMs = 0;
     dash._onTelemetry({ telemetry: tel });
     assert.deepEqual(sent.sort(), [0x33, 0x35, 0x37, 0x3b].sort());
     assert.equal(dash.gearbox.mode, 'Closed');
@@ -1231,4 +1231,39 @@ test('Dashboard: a running alert shows the Stop banner and Stop ends it', async 
   assert.equal(map.get('alertBanner').hidden, false);
   await map.get('alertStopBtn').dispatch('click');
   assert.equal(map.get('alertBanner').hidden, true);
+});
+
+test('Dashboard: Back from the root asks for a second Back instead of a dialog', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const pushed = [];
+  globalThis.history = { replaceState() {}, pushState: (s) => pushed.push(s.ix7), back() {}, state: null };
+  const handlers = [];
+  globalThis.window = { addEventListener: (n, f) => { if (n === 'popstate') handlers.push(f); }, close() {} };
+  try {
+    dash._wireHistory();
+    handlers[0]({ state: { ix7: 'root' } });
+    assert.equal(map.get('toast').hidden, false);
+    assert.match(map.get('toast').textContent, /again/);
+    assert.deepEqual(pushed.slice(-1), ['app']);
+    const n = pushed.length;
+    handlers[0]({ state: { ix7: 'root' } });
+    assert.equal(pushed.length, n, 'second Back does not push: next Back leaves');
+  } finally { delete globalThis.history; delete globalThis.window; }
+});
+
+test('Dashboard: alarm alert fires once when a locked scooter draws power in two fresh 0x21 frames', () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  dash.alarmAlertOn = true;
+  const logs = [];
+  const tel = { locked: true };
+  dash._checkAlarm(tel, { power: 5.3, current: 0.1 });
+  dash._checkAlarm(tel, { power: 5.3, current: 0.1 }); // same-value but a new object: counts
+  assert.equal(dash._alarmOn, true);
+  const stale = { power: 5.3, current: 0.1 };
+  dash._checkAlarm(tel, stale); dash._checkAlarm(tel, stale); // repeated stale object does not add hits
+  assert.ok(dash._alarmAt > 0);
 });

@@ -1408,3 +1408,7 @@ footer.bar {
   background: #c62828; color: #fff; font-weight: 700; }
 .alertBanner[hidden] { display: none; }
 .alertBanner .btn { background: #fff; color: #c62828; }
+
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); transform: translateX(-50%);
+  z-index: 100; padding: 10px 16px; border-radius: 20px; background: rgba(30,30,30,.92); color: #fff; font-size: 14px; }
+.toast[hidden] { display: none; }

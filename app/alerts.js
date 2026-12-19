@@ -70,8 +70,21 @@ export async function alertUser(title, body = '') {
   return used;
 }
 
-// ponytail: the alarm bit is not mapped yet (needs a real alarm in the debug log: "[tel] frame byte N
-// changed"). Best guess until then: a non-zero fault byte (byte 7) while the scooter is locked.
-export function isScooterAlarm(t) {
-  return !!t && !!t.locked && t.fault !== 0;
+// The 0x20 frame has no alarm bit (log 2026-12-19: pushing a locked scooter changed nothing in it). The
+// only trace is in the 0x21 frame: the wheel is held (speed stays 0) but the controller draws 5-21 W /
+// 0.1-0.4 A, while a locked, undisturbed scooter reads exactly 0 W / 0 A.
+// Alarm = locked and drawing power in 2 extended frames within 5 s.
+export class AlarmDetector {
+  constructor({ minW = 3, minA = 0.1, hits = 2, windowMs = 5000 } = {}) {
+    Object.assign(this, { minW, minA, hits, windowMs });
+    this._t = [];
+  }
+
+  // call once per NEW 0x21 frame; returns true when the alarm condition is met
+  update(locked, ext, now = Date.now()) {
+    if (!locked || !ext) { this._t = []; return false; }
+    if (ext.power >= this.minW || ext.current >= this.minA) this._t.push(now);
+    this._t = this._t.filter((x) => now - x <= this.windowMs);
+    return this._t.length >= this.hits;
+  }
 }

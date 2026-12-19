@@ -361,6 +361,7 @@
     </main>
 
     <!-- SEPARATE SETTINGS SCREEN -->
+    <div id="toast" class="toast" hidden role="status"></div>
     <div id="alertBanner" class="alertBanner" hidden role="alert"><span>Alert</span><button id="alertStopBtn" class="btn" type="button">Stop</button></div>
 
     <section id="settingsView" class="settingsView" hidden aria-label="Settings and diagnostics">
@@ -431,7 +432,7 @@
             <button id="guardToggleBtn" class="btn" type="button" aria-pressed="false">Alarm alert: off</button>
             <button id="alertTestBtn" class="btn" type="button">Test alert</button>
           </div>
-          <p id="guardInfo" class="infoText">The phone vibrates, sounds a siren and notifies when the scooter alarm goes off. Phone movement does nothing. Works while the app is open.</p>
+          <p id="guardInfo" class="infoText">The phone vibrates, sounds a siren and notifies when the scooter is moved while locked (the scooter sounds its own alarm; the phone follows the scooter's data, not its own sensors). Works while the app is open.</p>
         </section>
 
         <section class="card">
