@@ -332,6 +332,7 @@ export class Dashboard {
     this.braking = !!telemetry.brake;
     if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
     if (!this._unitUserSet) this.unit = telemetry.unit;
+    this._enforceLimit(telemetry);
     this.speedLimit = telemetry.speedLimit;
 
     if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
@@ -848,11 +849,31 @@ export class Dashboard {
 
     debugLog.log('ui', `speed limit -> ${value} km/h (board max ${max})`);
     this.speedLimit = value;
+    this._wantLimit = { value, sentAt: Date.now(), tries: 0 };
     this._sendControl(controls.speedLimit(value));
     if (this.demoMode && this.simulator) this.simulator.setSpeedLimit(value);
     // Above the board's own max: try it, then check what the board really uses.
     if (value > max && !this.demoMode) this._verifyLimitLater(value);
     return true;
+  }
+
+  // The controller may fall back to its own limit later (log 2026-12-19: 60 km/h accepted, back to 20 right
+  // after a 2WD switch). If telemetry reports another limit than the one the user set, send it again:
+  // at most 3 times in a row, 3 s apart; a match resets the count.
+  _enforceLimit(t) {
+    const w = this._wantLimit;
+    if (!w || this.demoMode) return;
+    if (t.speedLimit === w.value) { w.tries = 0; return; }
+    const now = Date.now();
+    if (now - w.sentAt < 3000) return; // the telemetry may still show the old value
+    if (w.tries >= 3) {
+      debugLog.log('ui', `speed limit: controller keeps reporting ${t.speedLimit}, gave up on ${w.value}`);
+      this._wantLimit = null;
+      return;
+    }
+    w.tries++; w.sentAt = now;
+    debugLog.log('ui', `speed limit: controller reports ${t.speedLimit}, re-sending ${w.value}`, { try: w.tries });
+    this._sendControl(controls.speedLimit(w.value));
   }
 
   _verifyLimitLater(value) {
@@ -862,6 +883,7 @@ export class Dashboard {
       if (this._lastTelemetry && this._lastTelemetry.speedLimit === value) return; // accepted
       const snap = this.speedLimitBounds.max;
       this.speedLimit = snap;
+      this._wantLimit = { value: snap, sentAt: Date.now(), tries: 0 };
       this._sendControl(controls.speedLimit(snap));
       this._syncLimitSlider(snap);
       this._setStatus(`Board refused ${value} km/h — limit ${snap} km/h`, 'warn');

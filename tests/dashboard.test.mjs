@@ -1051,7 +1051,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v23'"));
+  assert.ok(sw.includes("'ix7pro-de-v24'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1266,4 +1266,24 @@ test('Dashboard: alarm alert fires once when a locked scooter draws power in two
   const stale = { power: 5.3, current: 0.1 };
   dash._checkAlarm(tel, stale); dash._checkAlarm(tel, stale); // repeated stale object does not add hits
   assert.ok(dash._alarmAt > 0);
+});
+
+test('Dashboard: re-sends the user speed limit when later telemetry reports another one (max 3 times)', () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const sent = [];
+  dash._sendControl = (c) => { sent.push([c.cmd, c.payload[0]]); return Promise.resolve(); };
+  dash._wantLimit = { value: 60, sentAt: Date.now() - 10000, tries: 0 };
+  const t20 = { speedLimit: 20 };
+  for (let i = 0; i < 6; i++) { dash._enforceLimit(t20); dash._wantLimit && (dash._wantLimit.sentAt -= 10000); }
+  assert.deepEqual(sent, [[0x36, 60], [0x36, 60], [0x36, 60]]);
+  assert.equal(dash._wantLimit, null, 'gives up after 3 tries');
+  dash._wantLimit = { value: 60, sentAt: Date.now() - 10000, tries: 2 };
+  dash._enforceLimit({ speedLimit: 60 });
+  assert.equal(dash._wantLimit.tries, 0, 'a match resets the count');
+  dash._wantLimit.sentAt = Date.now();
+  sent.length = 0;
+  dash._enforceLimit(t20);
+  assert.deepEqual(sent, [], 'stale telemetry right after a send is ignored');
 });
