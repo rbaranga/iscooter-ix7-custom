@@ -40,12 +40,13 @@ test('Open: full up/down sequence with hysteresis deadband', () => {
   assert.deepStrictEqual(step(10, 600), { gear: 1, mode: 'Open' });
   assert.deepStrictEqual(step(10, 700), { gear: 2, mode: 'Open' });
   assert.deepStrictEqual(step(14, 700), { gear: 3, mode: 'Open' });
-  assert.deepStrictEqual(step(13, 700), { gear: 3, mode: 'Open' }); // above 12.5
-  assert.deepStrictEqual(step(12.5, 700), { gear: 2, mode: 'Open' }); // 3->2 <= 12.5
-  assert.deepStrictEqual(step(8, 700), { gear: 2, mode: 'Open' }); // above 7.5
-  assert.deepStrictEqual(step(7.5, 700), { gear: 1, mode: 'Open' }); // 2->1 <= 7.5
-  assert.deepStrictEqual(step(4, 700), { gear: 1, mode: 'Open' }); // above 3.5
-  assert.deepStrictEqual(step(3.5, 700), { gear: 0, mode: 'Open' }); // 1->0 <= 3.5
+  // downshift points 10.5 / 7.5 / 3.5, each 1 km/h lower while coasting gently (no deceleration seen here)
+  assert.deepStrictEqual(step(10, 1500), { gear: 3, mode: 'Open' }); // above 9.5
+  assert.deepStrictEqual(step(9.5, 1500), { gear: 2, mode: 'Open' }); // 3->2 <= 10.5 - 1
+  assert.deepStrictEqual(step(7, 1500), { gear: 2, mode: 'Open' }); // above 6.5
+  assert.deepStrictEqual(step(6.5, 1500), { gear: 1, mode: 'Open' }); // 2->1 <= 7.5 - 1
+  assert.deepStrictEqual(step(3, 1500), { gear: 1, mode: 'Open' }); // above 2.5
+  assert.deepStrictEqual(step(2.5, 1500), { gear: 0, mode: 'Open' }); // 1->0 <= 3.5 - 1
 });
 
 test('Open: emergency drop to gear 0 at <= 0.5 km/h after dwell', () => {
@@ -131,7 +132,7 @@ test('Open: steady speed and acceleration keep the old low downshift points (no 
 
 test('Open: hard braking skips gears and is not blocked by the upshift dwell for long', () => {
   const g = gearboxInGear(3);
-  const out = ride(g, 1000, [10, 8, 6, 4, 3, 2.5, 2]);
+  const out = ride(g, 1000, [10, 8, 6, 4, 3, 2.5, 2, 1.5, 1, ...Array(20).fill(1)]) // the 1.5 s downshift dwell needs time;
   assert.equal(out[out.length - 1].gear, 0);
   // right after an upshift a downshift waits the full 700 ms dwell
   const h = new Gearbox({ now: () => 0 });
@@ -139,7 +140,7 @@ test('Open: hard braking skips gears and is not blocked by the upshift dwell for
   h.update(0, 0);
   assert.equal(h.update(6, 800).gear, 1); // up
   assert.equal(h.update(3, 1000).gear, 1); // 200 ms after upshift: held
-  assert.equal(h.update(3, 1600).gear, 0); // >= 700 ms: drops
+  assert.equal(h.update(2, 1600).gear, 0); // >= 700 ms: drops (below 3.5 - 1 coasting margin)
 });
 
 test('Open: never upshifts without throttle (coasting/regen), upshifts with throttle', () => {
@@ -190,11 +191,11 @@ test('Open: the early downshift needs 2 km/h/s of deceleration; gentle slowing w
     g.setConnectionState(true); g.setWakeLock(true);
     g.gear = 3; g.lastShift = -1e9;
     let v = 16;
-    for (let i = 0; i < 40; i++) { now += 100; v -= decelKmhS * 0.1; g.update(v, undefined, false); if (g.gear < 3) break; }
+    for (let i = 0; i < 100; i++) { now += 100; v -= decelKmhS * 0.1; g.update(v, undefined, false); if (g.gear < 3) break; }
     return { gear: g.gear, speed: v };
   };
   const gentle = run(1.0); const hard = run(3.0);
   assert.equal(gentle.gear, 2);
-  assert.ok(gentle.speed < 13.2, `gentle slowing waits for the always-on point (12.5), left at ${gentle.speed}`);
+  assert.ok(gentle.speed < 10.2, `gentle slowing waits for the always-on point (10.5 - 1 coasting), left at ${gentle.speed}`);
   assert.ok(hard.gear === 2 && hard.speed > gentle.speed + 0.5, `hard braking shifts earlier: ${hard.speed} vs ${gentle.speed}`);
 });

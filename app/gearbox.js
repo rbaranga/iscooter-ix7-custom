@@ -17,20 +17,24 @@
 // setConnectionState / setWakeLock); otherwise gear 0 is held.
 
 const DEFAULT_UP = [5.0, 9.0, 14.0];   // upshift from gear 0, 1, 2
-const DEFAULT_DOWN = [3.5, 7.5, 12.5]; // always-on downshift points to gear 0, 1, 2 (indexed by from-1)
+const DEFAULT_DOWN = [3.5, 7.5, 10.5]; // always-on downshift points to gear 0, 1, 2 (indexed by from-1)
 const SLOW_HYST = 1.0;                 // while slowing: downshift at upshift point - this (km/h).
                                        // Must stay > 0.5: with less, cruising at the upshift point
                                        // flaps down/up/down, and every upshift under load kicks.
 const HYST_DECEL = 2.0;                // the early (hysteresis) downshift needs at least this deceleration, km/h per s.
                                        // Ride log 2026-12-19, 3->2 at 12-14 km/h: shifts at 1.4-1.7 km/h/s were mostly
                                        // reversed within 4 s (rider re-accelerated); at >= 2.5 the rider kept slowing.
+const COAST_DECEL = 1.5;               // slowing more gently than this (km/h per s) counts as coasting ...
+const COAST_BELOW = 1.0;               // ... and the always-on downshift waits until this far (km/h) below its point.
+                                       // Replay of the 2026-12-19 ride: down points 3.5/7.5/10.5 + 1.5 s dwell + this
+                                       // = 59 shifts (was 77), 2 reversed within 4 s (was 9).
 const GEAR_CAP = [6, 10, 15, 20];      // the controller caps each gear at this speed
 const REMATCH_OVER_KMH = 1.0;          // speed this far above the gear's cap: the gear is too low
 const REMATCH_MS = 1000;               // ... for this long (and since the last shift): jump straight to the right gear
 const UP_AFTER_DOWN_MS = 1500;         // after a downshift, no upshift before this
 const DECEL_MIN = 0.4;                 // km/h per s that counts as "slowing down" 
 const DWELL_MS = 700;           // min time between shifts after an upshift / emergency drop
-const DOWN_DWELL_MS = 200;      // min time before a downshift (700 ms right after an upshift)
+const DOWN_DWELL_MS = 1500;     // min time before a downshift (700 ms right after an upshift)
 const DECEL_TAU_MS = 300;       // time constant of the deceleration smoothing
 const LOOKAHEAD_S = 0.4;        // predict speed this far ahead while decelerating
 const MIN_DT_MS = 50;           // ignore decel estimates from samples closer than this
@@ -112,7 +116,8 @@ export class Gearbox {
     const predicted = slowing ? speedKmh - this._decel * LOOKAHEAD_S : speedKmh;
 
     // Should the gear drop below `g` (g >= 1)?
-    const dropBelow = (g) => predicted <= down[g - 1] ||
+    const coast = this._decel < COAST_DECEL ? COAST_BELOW : 0;
+    const dropBelow = (g) => predicted <= down[g - 1] - coast ||
       (slowing && this._decel >= HYST_DECEL && predicted <= up[g - 1] - SLOW_HYST);
 
     if (canShift) {
