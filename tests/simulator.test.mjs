@@ -121,3 +121,57 @@ test('Simulator Closed-mode _speedCap scales with speedLimit / 20', () => {
   sim.setGear(2); // base cap 15 -> scaled 11.25
   assert.equal(sim._speedCap(), 11.25);
 });
+
+function regenSim(speed, { ebrake = 0, braking = false, accel = false } = {}) {
+  let last = null;
+  const sim = new Simulator({ onTelemetry: (ev) => { last = ev; }, now: () => 0 });
+  sim.speed = speed;
+  sim.setEbrake(ebrake);
+  sim.setAccelerating(accel);
+  sim.setBraking(braking);
+  return { sim, get last() { return last; } };
+}
+
+test('Simulator accelerating reports positive power', () => {
+  const h = regenSim(10, { accel: true });
+  h.sim.step(0.1, 0);
+  assert.ok(h.last.extended.power > 0);
+});
+
+test('Simulator release at speed reports negative power and current', () => {
+  const h = regenSim(15);
+  h.sim.step(0.1, 0);
+  assert.ok(h.last.extended.power < 0);
+  assert.ok(h.last.extended.current < 0);
+});
+
+test('Simulator braking regen exceeds coasting regen', () => {
+  const a = regenSim(15); a.sim.step(0, 0);
+  const b = regenSim(15, { braking: true }); b.sim.step(0, 0);
+  assert.ok(Math.abs(b.last.extended.power) > Math.abs(a.last.extended.power));
+});
+
+test('Simulator ebrake level 3 regen exceeds level 1', () => {
+  const a = regenSim(15, { ebrake: 1 }); a.sim.step(0, 0);
+  const b = regenSim(15, { ebrake: 3 }); b.sim.step(0, 0);
+  assert.ok(Math.abs(b.last.extended.power) > Math.abs(a.last.extended.power));
+});
+
+test('Simulator standstill after release reports zero power', () => {
+  const h = regenSim(0);
+  h.sim.step(0.1, 0);
+  assert.equal(h.last.extended.power, 0);
+});
+
+test('Simulator regen never exceeds 100% battery and does not drain', () => {
+  const h = regenSim(15, { braking: true });
+  h.sim.battery = 99.99999;
+  let prev = h.sim.battery;
+  for (let i = 0; i < 5; i++) {
+    h.sim.speed = 15;
+    h.sim.step(0.1, 0);
+    assert.ok(h.sim.battery <= 100);
+    assert.ok(h.sim.battery >= prev);
+    prev = h.sim.battery;
+  }
+});

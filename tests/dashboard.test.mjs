@@ -999,5 +999,27 @@ test('Dashboard Settings markup: stop sign in .flowRow, slider, only unit + limi
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v10'"));
+  assert.ok(sw.includes("'ix7pro-de-v11'"));
+});
+
+test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const sim = new Simulator();
+  const dash = new Dashboard({ simulator: sim, el: doc });
+  dash.init();
+  await map.get('initDemoBtn').dispatch('click');
+  sim.stop();
+
+  await map.get('accelBtn').dispatch('pointerdown');
+  sim.step(1.0, 0);
+  sim.step(1.0, 0);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'consume');
+
+  await map.get('accelBtn').dispatch('pointerup');
+  sim.step(0.1, 0);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
+
+  sim.speed = 0;
+  sim.step(0.1, 0);
+  assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 });

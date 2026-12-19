@@ -152,7 +152,7 @@ export class Simulator {
     const p = this._currentPower();
     this.power = p;
     this.current = this.voltage > 0 ? p / this.voltage : 0;
-    this.battery = Math.max(0, this.battery - p * 0.00005 * dt);
+    this.battery = Math.min(100, Math.max(0, this.battery - p * 0.00005 * dt));
 
     // Distance (km)
     const distKm = this.speed * (dt / 3600);
@@ -184,8 +184,19 @@ export class Simulator {
   }
 
   _currentPower() {
-    if (this.braking || this.speed <= 0) return 0;
-    return Math.round((this.speed / 20) ** 2 * (this.gear + 1) * 200);
+    if (this.accelerating && !this.braking) {
+      if (this.speed <= 0) return 0;
+      return Math.round((this.speed / 20) ** 2 * (this.gear + 1) * 200);
+    }
+    if (!this.braking && this.cruise && this.speed > 0 && this.speed >= this.targetSpeed - 0.05) {
+      return Math.round((this.speed / 20) ** 2 * 120);
+    }
+    if (this.speed > 0.3) {
+      const factor = [1.0, 0.6, 1.2, 1.8][this.ebrakeLevel] ?? 1.0;
+      const base = (this.speed / 20) * 300 * (this.braking ? 1.5 : 1);
+      return -Math.round(base * factor);
+    }
+    return 0;
   }
 
   _emit() {
@@ -222,7 +233,7 @@ export class Simulator {
     writeS16LE(payload21, 6, Math.round(this.trip * 10));    // [11..12] trip * 0.1 km
     writeS16LE(payload21, 8, Math.round(this.odo));          // [13..14] odo km
     payload21[10] = Math.max(0, Math.min(255, Math.round((this.battery / 100) * 50))); // [15] range
-    payload21[11] = Math.min(255, Math.round(amps * 10));     // [16] avg current * 0.1
+    payload21[11] = Math.max(0, Math.min(255, Math.round(amps * 10)));     // [16] avg current * 0.1
     payload21[12] = 100;                                      // [17] gauge brightness
     payload21[13] = 22;                                       // [18] battery temp
     payload21[14] = Math.round(this.motorTemp) & 0xff;        // [19] motor temp
