@@ -40,6 +40,7 @@ function tempColor(pct) {
   return `rgb(${a.map((v, n) => Math.round(v + (b[n] - v) * t)).join(',')})`;
 }
 const KMH_TO_MPH = 0.621371;
+const GATE_H = 152;           // natural height of the H-gate in px (see .hGate)
 const LIMIT_SLIDER_MAX = 60;   // km/h; the board may refuse values above its own 0x62 max
 const LIMIT_VERIFY_MS = 1500;  // wait for the board to report the limit after a write
 
@@ -99,6 +100,7 @@ export class Dashboard {
     if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
     this._wireControls();
     this._wireDebug();
+    this._wireFit();
     this._setHGateGear(this.gearbox.gear);
     this._updateDrivePills();
     this._updateTopButtons();
@@ -904,6 +906,22 @@ export class Dashboard {
       r.brakeBtn.addEventListener('pointerup', this._onBrake);
       r.brakeBtn.addEventListener('pointerleave', this._onBrake);
     }
+  }
+
+  // Portrait: shrink the H-gate (zoom) when the gearbox card is shorter than the gate,
+  // e.g. on phones whose screen is too short for the whole cockpit. Landscape uses CSS.
+  _wireFit() {
+    const g = this._refs.hGate;
+    const row = g && g.parentElement;
+    if (!row || typeof ResizeObserver === 'undefined' || typeof matchMedia !== 'function') return;
+    const fit = () => {
+      if (!matchMedia('(orientation: portrait)').matches) { g.style.zoom = ''; return; }
+      const scale = Math.max(0.5, Math.min(1, row.clientHeight / GATE_H));
+      g.style.zoom = scale < 1 ? scale.toFixed(3) : '';
+    };
+    new ResizeObserver(fit).observe(row);
+    window.addEventListener('orientationchange', fit);
+    fit();
   }
 
   // Debug log card in Settings + page lifecycle events that often explain BLE drops.

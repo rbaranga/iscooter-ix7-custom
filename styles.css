@@ -149,7 +149,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 8px 16px;
+  /* The installed app can draw under the status/gesture bars: keep clear of them */
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  height: 100dvh; /* portrait: exactly one screen, the gearbox shrinks to fit (see Dashboard._fitGate) */
 }
 
 .cockpitGrid {
@@ -730,7 +732,8 @@ body {
 
 .gateRow {
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -758,7 +761,8 @@ body {
 /* Bottom H-Pattern Gearbox Card */
 
 .gearboxCard {
-  flex: 1 1 auto; /* takes the free vertical space; the gate stays centred in it */
+  flex: 1 1 0; /* takes the free vertical space (and gives it up when short) */
+  min-height: 0;
   border-radius: 18px;
   padding: 8px 10px;
   border: 1px solid rgba(var(--tintRgb), 0.3);
@@ -1305,6 +1309,7 @@ footer.bar {
     /* --gh = height of the speedometer SVG; everything on the left is sized from it.
        100dvh minus: 12px padding, 48px button row, 10px gap, 42px battery bar, 18px slack */
     --gh: calc(100dvh - 130px);
+    height: auto;
     display: grid;
     grid-template-columns: calc(var(--gh) * 1.3266) minmax(0, 1fr); /* 264/199 = SVG aspect */
     grid-template-rows: 1fr auto;
@@ -1358,3 +1363,27 @@ footer.bar {
 .card .coffeeLink { margin-top: 10px; }
 .linkRow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .linkRow .coffeeLink { margin-top: 0; }
+
+/* Installed app edge-to-edge: keep connect/settings screens clear of system bars */
+.connectView { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.settingsView .bar:first-child { padding-top: max(10px, env(safe-area-inset-top)); }
+.settingsView footer.bar { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+
+/* Short portrait screens: cap the gauge height and use smaller demo pedals so the gearbox keeps a usable size */
+@media (orientation: portrait) {
+  .mainView {
+    /* gauge height: natural (width * 199/264) but capped so the rest of the cockpit (~480px) still fits */
+    --gh: min(calc((100vw - 16px) * 0.7538), max(180px, calc(100dvh - 480px)));
+  }
+  .gaugeSvg { height: var(--gh); width: auto; margin: 0 auto; }
+  .speedVal { font-size: calc(var(--gh) * 0.25); }
+  .speedUnit { font-size: calc(var(--gh) * 0.063); }
+  .motorTempNum { font-size: calc(var(--gh) * 0.075); }
+  .subSpeedTrack { width: calc(var(--gh) * 0.4); height: 8px; }
+}
+@media (orientation: portrait) and (max-height: 820px) {
+  .demoBtn { width: 38px; height: 57px; border-radius: 19px; }
+  .speedCenter { top: 34%; }
+  .brakeStopSign svg { width: 34px; height: 34px; }
+  .tempBlock { bottom: calc(13.6% + 11px); }
+}
