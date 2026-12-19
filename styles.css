@@ -1401,3 +1401,10 @@ footer.bar {
   border: 1px solid rgba(var(--tintRgb), 0.6);
   box-shadow: none;
 }
+
+/* running alert: always reachable, above everything */
+.alertBanner { position: fixed; left: 0; right: 0; top: 0; z-index: 100; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
+  background: #c62828; color: #fff; font-weight: 700; }
+.alertBanner[hidden] { display: none; }
+.alertBanner .btn { background: #fff; color: #c62828; }

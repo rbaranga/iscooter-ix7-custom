@@ -4,7 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
-import { alertUser, requestNotificationPermission, isScooterAlarm } from './alerts.js';
+import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, isScooterAlarm } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -733,7 +733,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1056,6 +1056,8 @@ export class Dashboard {
         sync();
       });
     }
+    if (r.alertStopBtn) r.alertStopBtn.addEventListener('click', () => stopAlert());
+    onAlertChange((on) => { if (r.alertBanner) r.alertBanner.hidden = !on; });
     if (r.alertTestBtn) {
       r.alertTestBtn.addEventListener('click', async () => {
         await requestNotificationPermission();
@@ -1153,7 +1155,12 @@ export class Dashboard {
       const r = this._refs;
       if (kind === 'root') {
         const ok = typeof confirm === 'function' ? confirm('Exit the app?') : true;
-        if (ok) { history.back(); return; }
+        if (ok) {
+          // Leaving root does nothing in an installed app (nothing before it): close the window.
+          history.back();
+          setTimeout(() => { try { window.close(); } catch { /* not allowed */ } }, 150);
+          return;
+        }
         history.pushState({ ix7: 'app' }, '');
       } else if (r.settingsView && !r.settingsView.hidden) {
         this._closeSettings();

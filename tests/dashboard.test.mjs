@@ -1051,7 +1051,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v21'"));
+  assert.ok(sw.includes("'ix7pro-de-v22'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1221,4 +1221,14 @@ test('Dashboard: alarm alert toggle and test button work without sensors', async
   assert.equal(dash.alarmAlertOn, true);
   await map.get('alertTestBtn').dispatch('click');
   assert.match(map.get('guardInfo').textContent, /Test alert sent via/);
+});
+
+test('Dashboard: a running alert shows the Stop banner and Stop ends it', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  await map.get('alertTestBtn').dispatch('click');
+  assert.equal(map.get('alertBanner').hidden, false);
+  await map.get('alertStopBtn').dispatch('click');
+  assert.equal(map.get('alertBanner').hidden, true);
 });
