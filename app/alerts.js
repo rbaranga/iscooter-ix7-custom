@@ -17,10 +17,11 @@ function beep() {
     const ctx = new Ctx();
     const osc = ctx.createOscillator();
     osc.type = 'square';
-    osc.frequency.value = 880;
     osc.connect(ctx.destination);
+    // siren: alternating tones for 8 s (a tap on a button earlier lets the browser play it)
+    for (let i = 0; i < 16; i++) osc.frequency.setValueAtTime(i % 2 ? 660 : 990, ctx.currentTime + i * 0.5);
     osc.start();
-    setTimeout(() => { osc.stop(); ctx.close?.(); }, 700);
+    setTimeout(() => { osc.stop(); ctx.close?.(); }, 8000);
   } catch { /* no audio */ }
 }
 
@@ -28,7 +29,7 @@ function beep() {
 export async function alertUser(title, body = '') {
   const used = [];
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    if (navigator.vibrate([400, 150, 400, 150, 800])) used.push('vibrate');
+    if (navigator.vibrate([500, 200, 500, 200, 500, 200, 500, 200, 1000])) used.push('vibrate');
   }
   beep();
   used.push('beep');
@@ -43,58 +44,9 @@ export async function alertUser(title, body = '') {
   return used;
 }
 
-// Parked guard: armed only while the scooter reports "locked" (parked mode) and the guard is switched on.
-// It never arms by itself. When the scooter is moved while locked (phone motion or scooter speed) it
-// alerts once, then waits COOLDOWN_MS. The scooter's own alarm and wheel lock are separate.
-export class ParkGuard {
-  constructor({ settleMs = 3000, moveMs2 = 1.2, needSamples = 3, cooldownMs = 20000, onTrigger } = {}) {
-    Object.assign(this, { settleMs, moveMs2, needSamples, cooldownMs, onTrigger });
-    this.enabled = false;
-    this.locked = false;
-    this.armed = false;
-    this.speedKmh = 0;
-    this._lockedSince = null;
-    this._hits = 0;
-    this._cooldownUntil = 0;
-  }
 
-  setEnabled(on) { this.enabled = !!on; this._reset(); }
-
-  setLocked(locked, t = Date.now()) {
-    locked = !!locked;
-    if (locked === this.locked) return;
-    this.locked = locked;
-    this._lockedSince = locked ? t : null;
-    this._reset();
-  }
-
-  _reset() { this.armed = false; this._hits = 0; }
-
-  _update(t) {
-    if (!this.enabled || !this.locked) { this.armed = false; return false; }
-    // short settle time after locking: your own hands are still on the scooter
-    if (!this.armed && this._lockedSince !== null && t - this._lockedSince >= this.settleMs) this.armed = true;
-    return this.armed && t >= this._cooldownUntil;
-  }
-
-  _fire(t, info) {
-    this._hits = 0;
-    this._cooldownUntil = t + this.cooldownMs;
-    if (this.onTrigger) this.onTrigger({ t, ...info });
-  }
-
-  setSpeed(kmh, t = Date.now()) {
-    this.speedKmh = kmh;
-    if (this._update(t) && kmh > 0.5) this._fire(t, { speed: kmh, mag: 0 });
-  }
-
-  // magnitude of the acceleration without gravity (m/s^2), t in ms
-  addMotion(mag, t = Date.now()) {
-    if (!this._update(t)) return;
-    if (mag > this.moveMs2) {
-      if (++this._hits >= this.needSamples) this._fire(t, { mag });
-    } else {
-      this._hits = 0;
-    }
-  }
+// ponytail: the alarm bit is not mapped yet (needs a real alarm in the debug log: "[tel] frame byte N
+// changed"). Best guess until then: a non-zero fault byte (byte 7) while the scooter is locked.
+export function isScooterAlarm(t) {
+  return !!t && !!t.locked && t.fault !== 0;
 }

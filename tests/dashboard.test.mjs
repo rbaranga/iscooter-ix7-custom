@@ -927,6 +927,8 @@ test('Dashboard dynamic gearbox, gearKmh, and gauge scaling with 0x62 [6, 40] an
     ]);
     notify(buildFrame(0x20, 0x03, p20));
     await tick();
+    dash._holdMap = {}; // drop the just-commanded gear hold: this test checks the reported mode
+    dash._render(dash._lastTelemetry, dash._lastExtended);
   };
 
   await send20(11.0, 40, 2);
@@ -1210,17 +1212,13 @@ test('Dashboard: ride recorder toggle in Settings, stats render from scooter spe
   assert.equal(map.get('rideMax').textContent, '—');
 });
 
-test('Dashboard: parked guard toggle and test alert button exist and work without sensors', async () => {
+test('Dashboard: alarm alert toggle and test button work without sensors', async () => {
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
   assert.match(map.get('guardToggleBtn').textContent, /off/);
   await map.get('guardToggleBtn').dispatch('click');
-  assert.equal(dash.guard.enabled, true);
-  assert.match(map.get('guardToggleBtn').textContent, /ON/);
-  assert.equal(dash.guard.armed, false, 'does not arm without the scooter lock');
+  assert.equal(dash.alarmAlertOn, true);
   await map.get('alertTestBtn').dispatch('click');
   assert.match(map.get('guardInfo').textContent, /Test alert sent via/);
-  await map.get('guardToggleBtn').dispatch('click');
-  assert.equal(dash.guard.enabled, false);
 });

@@ -4,7 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
-import { alertUser, requestNotificationPermission, ParkGuard } from './alerts.js';
+import { alertUser, requestNotificationPermission, isScooterAlarm } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -307,7 +307,7 @@ export class Dashboard {
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
-    if (this.guard && !this.demoMode) { this.guard.setLocked(telemetry.locked); this.guard.setSpeed(telemetry.speed); }
+    if (!this.demoMode) this._checkAlarm(telemetry);
     this._watchFrameBytes();
     this.locked = telemetry.locked;
     if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
@@ -336,6 +336,7 @@ export class Dashboard {
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
+          this._hold('gear', gb.gear);
           this._sendControl(controls.setRidingMode(gb.gear));
         } else if (this.gearbox.wakeLock && telemetry.speedMode !== gb.gear && Date.now() - (this._lastGearSent || 0) > 2500) {
           // The scooter reports another gear than the one we sent (a write was lost, or the controller
@@ -420,15 +421,17 @@ export class Dashboard {
     if (r.tempColdIcon) r.tempColdIcon.hidden = !(hasTemp && temp < 10);
     if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(hasTemp && temp > 80);
 
-    // Gear + active riding mode button highlight + H-gate + mode badge
-    if (r.gear) r.gear.textContent = String(t.speedMode);
-    if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[t.speedMode] ?? '—';
+    // Gear + active riding mode button highlight + H-gate + mode badge.
+    // A gear we just commanded is shown at once; stale telemetry must not bounce it back for ~1 s.
+    const shownGear = this._holds('gear', t.speedMode) ? this._holdMap.gear.value : t.speedMode;
+    if (r.gear) r.gear.textContent = String(shownGear);
+    if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[shownGear] ?? '—';
     if (r.gearKmh) {
-      const baseKmh = GEAR_KMH[t.speedMode];
+      const baseKmh = GEAR_KMH[shownGear];
       r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * (reportedMax / 20) * f)} ${speedLabel}` : '—';
     }
 
-    this._setHGateGear(t.speedMode);
+    this._setHGateGear(shownGear);
     this._updateModeBadge();
     this._updateDrivePills();
     this._updateTopButtons(!!t.brake);
@@ -879,6 +882,7 @@ export class Dashboard {
           if (this.demoMode && this.simulator) {
             this.simulator.setGear(g);
           }
+          this._hold('gear', g);
           this._setHGateGear(g);
           this._updateModeBadge();
           this._savePref({ auto: false, gear: g });
@@ -1032,38 +1036,25 @@ export class Dashboard {
     }
   }
 
-  // Alerts card: parked guard (phone motion) and a test button.
+  // Alerts card: the phone alerts when the SCOOTER's own alarm goes off. Phone motion plays no part.
   _wireAlerts() {
     const r = this._refs;
-    this.guard = new ParkGuard({
-      onTrigger: ({ mag }) => {
-        debugLog.log('alert', 'parked guard triggered', { mag: Number(mag.toFixed(2)) });
-        if (r.guardInfo) r.guardInfo.textContent = `Moved while locked at ${new Date().toLocaleTimeString()}.`;
-        alertUser('Scooter moved', 'The scooter was moved while locked.');
-      },
-    });
-    this._onGuardMotion = (e) => {
-      const a = e.acceleration;
-      if (a && a.x !== null) this.guard.addMotion(Math.hypot(a.x, a.y, a.z), Date.now());
-    };
+    let on = false;
+    try { on = localStorage.getItem('ix7.alarmAlert') === '1'; } catch { /* ignore */ }
+    this.alarmAlertOn = on;
     const sync = () => {
       if (!r.guardToggleBtn) return;
-      r.guardToggleBtn.textContent = `Parked guard: ${this.guard.enabled ? (this.guard.armed ? 'ARMED' : 'ON (waits for lock)') : 'off'}`;
-      r.guardToggleBtn.setAttribute?.('aria-pressed', String(this.guard.enabled));
-      r.guardToggleBtn.classList?.toggle('active', this.guard.enabled);
+      r.guardToggleBtn.textContent = `Alarm alert: ${this.alarmAlertOn ? 'ON' : 'off'}`;
+      r.guardToggleBtn.setAttribute?.('aria-pressed', String(this.alarmAlertOn));
+      r.guardToggleBtn.classList?.toggle('active', this.alarmAlertOn);
     };
     if (r.guardToggleBtn) {
       r.guardToggleBtn.addEventListener('click', async () => {
-        const on = !this.guard.enabled;
-        this.guard.setEnabled(on);
-        if (typeof window !== 'undefined' && window.addEventListener) {
-          if (on) { window.addEventListener('devicemotion', this._onGuardMotion); await requestNotificationPermission(); }
-          else window.removeEventListener('devicemotion', this._onGuardMotion);
-        }
+        this.alarmAlertOn = !this.alarmAlertOn;
+        try { localStorage.setItem('ix7.alarmAlert', this.alarmAlertOn ? '1' : '0'); } catch { /* ignore */ }
+        if (this.alarmAlertOn) await requestNotificationPermission();
         sync();
       });
-      const iv = setInterval(sync, 2000);
-      iv.unref?.(); // do not keep Node (tests) alive
     }
     if (r.alertTestBtn) {
       r.alertTestBtn.addEventListener('click', async () => {
@@ -1073,6 +1064,18 @@ export class Dashboard {
       });
     }
     sync();
+  }
+
+  _checkAlarm(t) {
+    const now = Date.now();
+    const alarm = isScooterAlarm(t);
+    if (alarm && !this._alarmPrev && this.alarmAlertOn && now - (this._alarmAt || 0) > 15000) {
+      this._alarmAt = now;
+      debugLog.log('alert', 'scooter alarm', { fault: t.fault, locked: t.locked });
+      if (this._refs.guardInfo) this._refs.guardInfo.textContent = `Scooter alarm at ${new Date().toLocaleTimeString()}.`;
+      alertUser('Scooter alarm', 'The scooter alarm was triggered.');
+    }
+    this._alarmPrev = alarm;
   }
 
   // Ride recorder card (Settings). Off by default; the choice is remembered.
