@@ -174,6 +174,18 @@ export class Dashboard {
     }
   }
 
+  // After the user changes a setting, telemetry keeps reporting the old value until the scooter has
+  // applied it (about a second) - the switch would jump back and forth. Hold the user's value until
+  // the scooter agrees, or 3 s pass.
+  _hold(key, value) { (this._holdMap ||= {})[key] = { value, until: Date.now() + 3000 }; }
+
+  _holds(key, reported) {
+    const h = this._holdMap && this._holdMap[key];
+    if (!h) return false;
+    if (h.value === reported || Date.now() > h.until) { delete this._holdMap[key]; return false; }
+    return true;
+  }
+
   // Remember the user's choices (real scooter only; demo mode must not change them).
   _savePref(patch) {
     if (this.demoMode) return;
@@ -275,14 +287,14 @@ export class Dashboard {
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     this.locked = telemetry.locked;
-    this.cruiseOn = telemetry.cruise;
-    this.ebrakeLevel = telemetry.ebrake;
+    if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
+    if (!this._holds('ebrake', telemetry.ebrake)) this.ebrakeLevel = telemetry.ebrake;
     this.braking = !!telemetry.brake;
-    this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
+    if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
     if (!this._unitUserSet) this.unit = telemetry.unit;
     this.speedLimit = telemetry.speedLimit;
 
-    this.headlightOn = (telemetry.lights & 0x18) !== 0;
+    if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
 
     // Open-mode Gearbox in active BLE connection (requires BLE + Wake Lock)
     const reportedMax = this._effectiveMaxSpeed(telemetry);
@@ -729,6 +741,14 @@ export class Dashboard {
     this._updateModeBadge();
   }
 
+  // While connecting, the Connect button turns into Cancel (a second tap aborts the attempt).
+  _setConnectingUI(on) {
+    const b = this._refs.initConnBtn;
+    if (!b) return;
+    b.textContent = on ? 'Cancel' : 'Connect';
+    b.classList?.toggle('cancel', on);
+  }
+
   _setStatus(msg, kind) {
     debugLog.log('ui', `status: ${msg}`, kind || '');
     const cls = kind ? `status ${kind}` : 'status';
@@ -855,6 +875,7 @@ export class Dashboard {
     if (r.drive1wdBtn) {
       r.drive1wdBtn.addEventListener('click', () => {
         this.driveMode = 0;
+        this._hold('drive', 0);
         this._updateDrivePills();
         this._savePref({ drive: 0 });
         this._sendControl(controls.driveMode(0));
@@ -863,6 +884,7 @@ export class Dashboard {
     if (r.drive2wdBtn) {
       r.drive2wdBtn.addEventListener('click', () => {
         this.driveMode = 1;
+        this._hold('drive', 1);
         this._updateDrivePills();
         this._savePref({ drive: 1 });
         this._sendControl(controls.driveMode(1));
@@ -873,6 +895,7 @@ export class Dashboard {
     if (r.cruiseBtn) {
       r.cruiseBtn.addEventListener('click', () => {
         this.cruiseOn = !this.cruiseOn;
+        this._hold('cruise', this.cruiseOn);
         this._updateTopButtons();
         if (this.demoMode && this.simulator) {
           this.simulator.setCruise(this.cruiseOn);
@@ -886,6 +909,7 @@ export class Dashboard {
     if (r.ebrakeBtn) {
       r.ebrakeBtn.addEventListener('click', () => {
         this.ebrakeLevel = (this.ebrakeLevel + 1) % 4;
+        this._hold('ebrake', this.ebrakeLevel);
         if (this.demoMode && this.simulator) {
           this.simulator.setEbrake(this.ebrakeLevel);
         }
@@ -909,6 +933,7 @@ export class Dashboard {
     if (r.lightBtn) {
       r.lightBtn.addEventListener('click', () => {
         this.headlightOn = !this.headlightOn;
+        this._hold('light', this.headlightOn);
         this._updateTopButtons();
         this._savePref({ light: this.headlightOn });
         this._sendControl(controls.light(this.headlightOn));
@@ -1104,6 +1129,8 @@ export class Dashboard {
       if (!this.ble.connected) {
         this._connectBusy = true;
         this._setStatus('Connecting…', 'warn');
+        this._setConnectingUI(true);
+        this.ble.onConnectProgress = (n) => { if (n > 1) this._setStatus(`Connecting… (try ${n})`, 'warn'); };
         const device = await this.ble.scan();
         await this.ble.connect(device);
         this._startBleTelemetry();
@@ -1124,6 +1151,7 @@ export class Dashboard {
       if (!this.ble.intentionalDisconnect) this._setStatus('BLE error: ' + err.message, 'error');
     } finally {
       this._connectBusy = false;
+      this._setConnectingUI(false);
     }
     this._updateModeUI();
   }

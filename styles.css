@@ -799,6 +799,7 @@ body {
   top: 3px;
   bottom: 3px;
   width: calc((100% - 6px) / 2);
+  box-sizing: border-box; /* else the 1px border makes it 2px too wide and the slide overshoots */
   border-radius: 999px;
   border: 1px solid var(--tint);
   box-shadow: 0 0 18px rgba(var(--tintRgb), 0.48), inset 0 0 12px rgba(var(--tintRgb), 0.18);
@@ -945,16 +946,21 @@ body {
 }
 
 .statusPill {
+  /* same flat look as the Settings link: no button chrome */
   min-height: 44px;
-  padding: 0 12px 0 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(var(--tintRgb), 0.18);
-  background: rgba(8, 13, 18, 0.55);
-  color: var(--text);
+  padding: 0 6px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
 }
 
 .statusDot {
@@ -1013,7 +1019,7 @@ body {
   opacity: 0.75;
 }
 
-.statusPill:active { opacity: 0.85; }
+.statusPill:active { color: var(--text); opacity: 0.75; }
 
 /* 2WD Red Theme Overrides */
 
@@ -1386,4 +1392,12 @@ footer.bar {
   .speedCenter { top: 34%; }
   .brakeStopSign svg { width: 34px; height: 34px; }
   .tempBlock { bottom: calc(13.6% + 11px); }
+}
+
+/* Connect button while connecting = Cancel */
+.initConnBtn.cancel {
+  background: transparent;
+  color: var(--tint);
+  border: 1px solid rgba(var(--tintRgb), 0.6);
+  box-shadow: none;
 }

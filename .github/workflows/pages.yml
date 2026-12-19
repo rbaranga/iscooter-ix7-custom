@@ -26,13 +26,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout stable (site root)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: stable
           path: stable
 
       - name: Checkout main (/dev/)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           path: main
@@ -48,11 +48,11 @@ jobs:
           sed -i 's#<title>iX7 Pro DE#<title>iX7 Dev#' site/dev/index.html
           touch site/.nojekyll
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

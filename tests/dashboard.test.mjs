@@ -418,6 +418,7 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
     0x80,
     0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
   ];
+  dash._holdMap = {}; // the earlier button taps would otherwise hold their values for 3 s
   notify(buildFrame(0x20, 0x03, new Uint8Array(p20)));
   await tick();
 
@@ -1048,7 +1049,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + li
   assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v19'"));
+  assert.ok(sw.includes("'ix7pro-de-v20'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1136,4 +1137,43 @@ test('Dashboard restores saved state on connect only when the toggle is on; save
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test('Dashboard: Connect button reads Cancel while connecting and a second tap cancels', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  let cancelled = 0, release;
+  const ble = {
+    connected: false,
+    onFrame: () => () => { },
+    scan: () => new Promise((res) => { release = res; }),
+    cancelConnect: () => { cancelled++; },
+  };
+  const dash = new Dashboard({ el: doc, ble });
+  dash.init();
+  const p = dash._toggleConnection();
+  assert.equal(map.get('initConnBtn').textContent, 'Cancel');
+  await dash._toggleConnection(); // second tap
+  assert.equal(cancelled, 1);
+  release(null);
+  await p.catch(() => { });
+  assert.equal(map.get('initConnBtn').textContent, 'Connect');
+});
+
+test('Dashboard: a just-changed drive mode is not flipped back by stale telemetry', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  dash._sendControl = () => Promise.resolve();
+  const tel = (twd) => ({
+    lights: 0, brake: false, locked: false, battery: 90, speed: 0, speedLimit: 20, speedMode: 0, unit: 0,
+    twoWheelDrive: twd, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20,
+    controller: 0x20, country: 3, meterSupplier: 3,
+  });
+  await map.get('drive2wdBtn').dispatch('click');
+  dash._onTelemetry({ telemetry: tel(false) }); // scooter has not applied it yet
+  assert.equal(dash.driveMode, 1);
+  dash._onTelemetry({ telemetry: tel(true) });  // scooter agrees: hold released
+  assert.equal(dash.driveMode, 1);
+  dash._onTelemetry({ telemetry: tel(false) }); // later change on the scooter side is honoured
+  assert.equal(dash.driveMode, 0);
 });
