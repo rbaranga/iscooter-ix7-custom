@@ -307,7 +307,7 @@ export class Dashboard {
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
-    if (this.guard && !this.demoMode) this.guard.setSpeed(telemetry.speed);
+    if (this.guard && !this.demoMode) { this.guard.setLocked(telemetry.locked); this.guard.setSpeed(telemetry.speed); }
     this._watchFrameBytes();
     this.locked = telemetry.locked;
     if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
@@ -1038,8 +1038,8 @@ export class Dashboard {
     this.guard = new ParkGuard({
       onTrigger: ({ mag }) => {
         debugLog.log('alert', 'parked guard triggered', { mag: Number(mag.toFixed(2)) });
-        if (r.guardInfo) r.guardInfo.textContent = `Moved at ${new Date().toLocaleTimeString()} - guard re-arms after 15 s of stillness.`;
-        alertUser('Scooter moved', 'The phone mounted on it detected movement.');
+        if (r.guardInfo) r.guardInfo.textContent = `Moved while locked at ${new Date().toLocaleTimeString()}.`;
+        alertUser('Scooter moved', 'The scooter was moved while locked.');
       },
     });
     this._onGuardMotion = (e) => {
@@ -1048,7 +1048,7 @@ export class Dashboard {
     };
     const sync = () => {
       if (!r.guardToggleBtn) return;
-      r.guardToggleBtn.textContent = `Parked guard: ${this.guard.enabled ? (this.guard.armed ? 'ARMED' : 'ON') : 'off'}`;
+      r.guardToggleBtn.textContent = `Parked guard: ${this.guard.enabled ? (this.guard.armed ? 'ARMED' : 'ON (waits for lock)') : 'off'}`;
       r.guardToggleBtn.setAttribute?.('aria-pressed', String(this.guard.enabled));
       r.guardToggleBtn.classList?.toggle('active', this.guard.enabled);
     };

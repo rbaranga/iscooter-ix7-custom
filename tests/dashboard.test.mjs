@@ -1218,6 +1218,7 @@ test('Dashboard: parked guard toggle and test alert button exist and work withou
   await map.get('guardToggleBtn').dispatch('click');
   assert.equal(dash.guard.enabled, true);
   assert.match(map.get('guardToggleBtn').textContent, /ON/);
+  assert.equal(dash.guard.armed, false, 'does not arm without the scooter lock');
   await map.get('alertTestBtn').dispatch('click');
   assert.match(map.get('guardInfo').textContent, /Test alert sent via/);
   await map.get('guardToggleBtn').dispatch('click');

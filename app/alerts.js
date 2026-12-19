@@ -43,48 +43,58 @@ export async function alertUser(title, body = '') {
   return used;
 }
 
-// Parked guard: arms after the phone has been still for ARM_AFTER_MS (and the scooter, if known, is
-// standing), triggers when it is moved or shaken, then waits COOLDOWN_MS before it can trigger again.
+// Parked guard: armed only while the scooter reports "locked" (parked mode) and the guard is switched on.
+// It never arms by itself. When the scooter is moved while locked (phone motion or scooter speed) it
+// alerts once, then waits COOLDOWN_MS. The scooter's own alarm and wheel lock are separate.
 export class ParkGuard {
-  constructor({ armAfterMs = 15000, moveMs2 = 1.2, stillMs2 = 0.3, needSamples = 3, cooldownMs = 20000, onTrigger } = {}) {
-    Object.assign(this, { armAfterMs, moveMs2, stillMs2, needSamples, cooldownMs, onTrigger });
+  constructor({ settleMs = 3000, moveMs2 = 1.2, needSamples = 3, cooldownMs = 20000, onTrigger } = {}) {
+    Object.assign(this, { settleMs, moveMs2, needSamples, cooldownMs, onTrigger });
     this.enabled = false;
+    this.locked = false;
     this.armed = false;
     this.speedKmh = 0;
-    this._stillSince = null;
+    this._lockedSince = null;
     this._hits = 0;
     this._cooldownUntil = 0;
   }
 
-  setEnabled(on) {
-    this.enabled = !!on;
-    if (!on) { this.armed = false; this._stillSince = null; this._hits = 0; }
+  setEnabled(on) { this.enabled = !!on; this._reset(); }
+
+  setLocked(locked, t = Date.now()) {
+    locked = !!locked;
+    if (locked === this.locked) return;
+    this.locked = locked;
+    this._lockedSince = locked ? t : null;
+    this._reset();
   }
 
-  setSpeed(kmh) { this.speedKmh = kmh; if (kmh > 0.5) { this.armed = false; this._stillSince = null; } }
+  _reset() { this.armed = false; this._hits = 0; }
+
+  _update(t) {
+    if (!this.enabled || !this.locked) { this.armed = false; return false; }
+    // short settle time after locking: your own hands are still on the scooter
+    if (!this.armed && this._lockedSince !== null && t - this._lockedSince >= this.settleMs) this.armed = true;
+    return this.armed && t >= this._cooldownUntil;
+  }
+
+  _fire(t, info) {
+    this._hits = 0;
+    this._cooldownUntil = t + this.cooldownMs;
+    if (this.onTrigger) this.onTrigger({ t, ...info });
+  }
+
+  setSpeed(kmh, t = Date.now()) {
+    this.speedKmh = kmh;
+    if (this._update(t) && kmh > 0.5) this._fire(t, { speed: kmh, mag: 0 });
+  }
 
   // magnitude of the acceleration without gravity (m/s^2), t in ms
-  addMotion(mag, t) {
-    if (!this.enabled || t < this._cooldownUntil) return;
-    if (this.armed) {
-      if (mag > this.moveMs2) {
-        if (++this._hits >= this.needSamples) {
-          this.armed = false;
-          this._hits = 0;
-          this._stillSince = null;
-          this._cooldownUntil = t + this.cooldownMs;
-          if (this.onTrigger) this.onTrigger({ t, mag });
-        }
-      } else {
-        this._hits = 0;
-      }
-      return;
-    }
-    if (mag <= this.stillMs2 && this.speedKmh <= 0.5) {
-      if (this._stillSince === null) this._stillSince = t;
-      if (t - this._stillSince >= this.armAfterMs) { this.armed = true; this._hits = 0; }
+  addMotion(mag, t = Date.now()) {
+    if (!this._update(t)) return;
+    if (mag > this.moveMs2) {
+      if (++this._hits >= this.needSamples) this._fire(t, { mag });
     } else {
-      this._stillSince = null;
+      this._hits = 0;
     }
   }
 }
