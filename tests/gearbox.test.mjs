@@ -63,13 +63,12 @@ test('Open: emergency drop to gear 0 at <= 0.5 km/h after dwell', () => {
   assert.deepStrictEqual(g.update(6, 20), { gear: 1, mode: 'Open' });
 });
 
-test('Open: thresholds scale when maxSpeed > 20', () => {
+test('Open: thresholds do not scale up when maxSpeed > 20 (gear caps stay 6/10/15/20)', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
   g.update(0, 25); now = 900;
-  assert.deepStrictEqual(g.update(6.0, 25), { gear: 0, mode: 'Open' }); // 5.0 * 1.25 = 6.25
-  assert.deepStrictEqual(g.update(6.25, 25), { gear: 1, mode: 'Open' });
+  assert.deepStrictEqual(g.update(5.0, 25), { gear: 1, mode: 'Open' });
 });
 
 test('Open: thresholds scale dynamically when maxSpeed < 20 (e.g. 15 km/h)', () => {
@@ -190,4 +189,12 @@ test('Open: no down/up/down flapping while braking from 20 to 0 (log 2026-12-19 
   }
   for (let i = 1; i < gears.length; i++) assert.ok(gears[i] <= gears[i - 1], `gear rose at sample ${i}`);
   assert.equal(gears[gears.length - 1], 0);
+});
+
+test('Open: a speed limit above 20 km/h does not move the upshift points (log 2026-12-19: limit 60 held gear 0)', () => {
+  const g = new Gearbox({ maxSpeed: 60 });
+  g.setConnectionState(true); g.setWakeLock(true);
+  let now = 0, gear = 0;
+  for (let i = 0; i < 30; i++) { now += 100; gear = g.update(5.6, 60, now, true).gear; }
+  assert.equal(gear, 1, 'upshifts at 5 km/h, not at 15');
 });

@@ -63,7 +63,9 @@ export class Gearbox {
       this.maxSpeed = maxSpeed;
     }
     const effectiveMax = this.maxSpeed > 0 ? this.maxSpeed : 20;
-    const scale = effectiveMax / 20;
+    // The per-gear speed caps (6/10/15/20) do not grow with a higher speed limit (log 2026-12-19: limit 60,
+    // upshift point 15 km/h, gear 0 held at its 6 km/h cap). They only shrink for limits below 20.
+    const scale = Math.min(1, effectiveMax / 20);
     const up = DEFAULT_UP.map((t) => t * scale);
     const down = DEFAULT_DOWN.map((t) => t * scale);
 

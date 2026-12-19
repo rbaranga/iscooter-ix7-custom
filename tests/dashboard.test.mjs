@@ -1177,3 +1177,18 @@ test('Dashboard: a just-changed drive mode is not flipped back by stale telemetr
   dash._onTelemetry({ telemetry: tel(false) }); // later change on the scooter side is honoured
   assert.equal(dash.driveMode, 0);
 });
+
+test('Dashboard: tapping the drive mode that is already active sends nothing', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const sent = [];
+  dash._sendControl = (c) => { sent.push(c.cmd); return Promise.resolve(); };
+  await map.get('drive1wdBtn').dispatch('click');
+  await map.get('drive1wdBtn').dispatch('click');
+  assert.deepEqual(sent, []);
+  await map.get('drive2wdBtn').dispatch('click');
+  await map.get('drive2wdBtn').dispatch('click');
+  await map.get('drive2wdBtn').dispatch('click');
+  assert.deepEqual(sent, [0x3b]);
+});

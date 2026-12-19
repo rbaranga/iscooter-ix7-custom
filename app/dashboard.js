@@ -874,6 +874,7 @@ export class Dashboard {
     // 1WD / 2WD drive pills (0x3B)
     if (r.drive1wdBtn) {
       r.drive1wdBtn.addEventListener('click', () => {
+        if (this.driveMode === 0) return; // already 1WD: every 0x3B write briefly cuts power
         this.driveMode = 0;
         this._hold('drive', 0);
         this._updateDrivePills();
@@ -883,6 +884,7 @@ export class Dashboard {
     }
     if (r.drive2wdBtn) {
       r.drive2wdBtn.addEventListener('click', () => {
+        if (this.driveMode === 1) return; // already 2WD: every 0x3B write briefly cuts power
         this.driveMode = 1;
         this._hold('drive', 1);
         this._updateDrivePills();
