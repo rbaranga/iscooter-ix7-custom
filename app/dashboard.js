@@ -4,6 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
+import { estimateRange, makeConsumption } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
@@ -362,7 +363,25 @@ export class Dashboard {
       });
     }
 
+    this._trackConsumption(telemetry, extended);
     this._render(telemetry, extended || this._lastExtended);
+  }
+
+  // Learn Wh/km from fresh 0x21 frames (real scooter only); saved every 15 s.
+  _trackConsumption(t, ext) {
+    if (this.demoMode || !ext || ext === this._consExt) return;
+    this._consExt = ext;
+    if (!this.cons) {
+      let saved; try { saved = JSON.parse(localStorage.getItem('ix7.cons') || 'null'); } catch { /* none */ }
+      this.cons = makeConsumption(saved || undefined);
+    }
+    const now = Date.now();
+    if (this._consAt) this.cons.add(ext.power, t.speed, (now - this._consAt) / 1000);
+    this._consAt = now;
+    if (now - (this._consSaved || 0) > 15000) {
+      this._consSaved = now;
+      try { localStorage.setItem('ix7.cons', JSON.stringify(this.cons.s)); } catch { /* ignore */ }
+    }
   }
 
   // ------------------------------------------------------------------ render
@@ -445,6 +464,13 @@ export class Dashboard {
 
     // Trip / ODO / Motor temp (from 0x21)
     if (r.trip) r.trip.textContent = ext ? (ext.trip * f).toFixed(1) + ` ${distLabel}` : `— ${distLabel}`;
+    if (r.range || r.consumption) {
+      const wk = this.cons && this.cons.whKm();
+      const rg = estimateRange({ soc: t.battery, whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode });
+      const km = (v) => Math.round(v * f);
+      if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}` : '—';
+      if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
+    }
     if (r.odo) r.odo.textContent = ext ? Math.round(ext.odo * f) + ` ${distLabel}` : `— ${distLabel}`;
     if (r.motorTemp) r.motorTemp.textContent = ext && ext.motorTemp !== undefined ? Math.round(ext.motorTemp) + ' °C' : '— °C';
 
@@ -696,7 +722,7 @@ export class Dashboard {
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
       'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'motorTempNum', 'energyFlow', 'brakeStopSign',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
-      'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
+      'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp', 'range', 'consumption',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
