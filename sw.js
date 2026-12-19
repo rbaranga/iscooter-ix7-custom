@@ -1,7 +1,7 @@
 // Service Worker for iX7 Pro DE PWA (R1, R2).
 // Offline-first cache. All URLs relative (./) for GitHub Pages subpath hosting.
 
-const CACHE_NAME = 'ix7pro-de-v12';
+const CACHE_NAME = 'ix7pro-de-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './app/controls.js',
   './app/telemetry.js',
   './app/gearbox.js',
+  './app/debuglog.js',
   './app/wake-lock.js',
   './app/dashboard.js',
   './app/simulator.js',
@@ -28,16 +29,18 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Network-first: online you always get the newest files (and the cache is refreshed);
+// offline the cached copy is used. Cache-first would serve stale code until CACHE_NAME changes.
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((resp) => {
+    fetch(event.request).then((resp) => {
+      if (resp.ok) {
         const clone = resp.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        return resp;
-      }).catch(() => cached);
-    })
+      }
+      return resp;
+    }).catch(() => caches.match(event.request))
   );
 });
 

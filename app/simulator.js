@@ -142,7 +142,7 @@ export class Simulator {
 
     // Gearbox shifts only in Open mode (never overwrite manual Closed gear)
     if (this.gearbox.mode === 'Open') {
-      const gb = this.gearbox.update(this.speed, this.speedLimit, now);
+      const gb = this.gearbox.update(this.speed, this.speedLimit, now, this._currentPower() > 0);
       this.gear = gb.gear;
     } else {
       this.gear = this.gearbox.gear;

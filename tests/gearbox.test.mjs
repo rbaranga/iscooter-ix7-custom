@@ -34,7 +34,7 @@ test('Open: full up/down sequence with hysteresis deadband', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  const step = (speed, ms) => { now += ms; return g.update(speed, 20); };
+  const step = (speed, ms) => { now += ms; g._prev = null; /* isolate pure thresholds from look-ahead */ return g.update(speed, 20); };
   step(0, 100);
   assert.deepStrictEqual(step(6, 0), { gear: 1, mode: 'Open' });
   assert.deepStrictEqual(step(10, 600), { gear: 1, mode: 'Open' });
@@ -52,7 +52,7 @@ test('Open: emergency drop to gear 0 at <= 0.5 km/h after dwell', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  g.update(20, 20); now = 900;
+  g.update(15, 20); now = 900; // steady 15 km/h (a 20 -> 15 drop would count as slowing and block the upshift)
   assert.deepStrictEqual(g.update(15, 20), { gear: 2, mode: 'Open' });
   now = 1600;
   assert.deepStrictEqual(g.update(0.3, 20), { gear: 2, mode: 'Open' }); // dwell starts
@@ -112,4 +112,69 @@ test('Open: holds gear 0 without BLE connection or wake lock', () => {
   assert.deepStrictEqual(g.update(20, 20), { gear: 0, mode: 'Open' });
   g.setWakeLock(true);
   assert.deepStrictEqual(g.update(20, 20), { gear: 1, mode: 'Open' });
+});
+
+// Feed speed samples every 100 ms (10 Hz like the scooter), return the gear after each.
+function ride(g, startMs, samples) {
+  let now = startMs;
+  return samples.map((v) => { now += 100; return { v, gear: g.update(v, 20, now).gear }; });
+}
+function gearboxInGear(gear) {
+  const g = new Gearbox({ now: () => 0 });
+  g.setConnectionState(true); g.setWakeLock(true);
+  g.gear = gear; g.lastShift = -Infinity; g.lastDir = 0;
+  return g;
+}
+
+test('Open: while slowing, downshift happens inside the lower gear range (before the old low points)', () => {
+  // gear 2 (limit 15) slowing from 12 km/h at 2 km/h/s: must reach gear 1 while still well above old 7.5 point
+  const g = gearboxInGear(2);
+  const out = ride(g, 1000, [12, 11.8, 11.6, 11.4, 11.2, 11, 10.8, 10.6, 10.4, 10.2, 10, 9.8, 9.6, 9.4, 9.2, 9]);
+  const drop = out.find((o) => o.gear === 1);
+  assert.ok(drop, 'downshifts to gear 1');
+  assert.ok(drop.v >= 9.5, `dropped at ${drop.v}, expected while still >= 9.5 (old logic waited for 7.5)`);
+});
+
+test('Open: steady speed and acceleration keep the old low downshift points (no flapping after upshift)', () => {
+  const g = gearboxInGear(1);
+  // steady 9 km/h in gear 1... and slowly accelerating 5.0 -> 5.6 in gear 1 never drops to 0
+  for (const o of ride(g, 1000, [5.0, 5.1, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.6, 5.6])) assert.equal(o.gear, 1);
+  const h = gearboxInGear(2);
+  for (const o of ride(h, 1000, Array(15).fill(9.5))) assert.equal(o.gear, 2); // steady inside gear-1 range: hold
+});
+
+test('Open: hard braking skips gears and is not blocked by the upshift dwell for long', () => {
+  const g = gearboxInGear(3);
+  const out = ride(g, 1000, [10, 8, 6, 4, 3, 2.5, 2]);
+  assert.equal(out[out.length - 1].gear, 0);
+  // right after an upshift a downshift waits the full 700 ms dwell
+  const h = new Gearbox({ now: () => 0 });
+  h.setConnectionState(true); h.setWakeLock(true);
+  h.update(0, 20, 0);
+  assert.equal(h.update(6, 20, 800).gear, 1); // up
+  assert.equal(h.update(3, 20, 1000).gear, 1); // 200 ms after upshift: held
+  assert.equal(h.update(3, 20, 1600).gear, 0); // >= 700 ms: drops
+});
+
+test('Open: never upshifts without throttle (coasting/regen), upshifts with throttle', () => {
+  const g = gearboxInGear(1);
+  // speed above the 9 km/h upshift point but coasting: throttle=false -> stays in gear 1
+  for (const v of [9.5, 9.6, 9.7, 9.8, 9.9, 10, 10]) {
+    assert.equal(g.update(v, 20, 1000 + v * 1000, false).gear, 1);
+  }
+  assert.equal(g.update(10.2, 20, 20000, true).gear, 2); // throttle applied -> up
+  const h = gearboxInGear(1);
+  assert.equal(h.update(9.6, 20, 1000).gear, 2); // unknown throttle (undefined): old behaviour
+});
+
+test('Open: no down/up/down flapping while braking from 20 to 0 (log 2026-12-19 case)', () => {
+  const g = gearboxInGear(3);
+  let now = 0;
+  const gears = [];
+  for (let v = 20; v >= 0.6; v -= 0.1) { // 1 km/h per s at 10 Hz, no throttle
+    now += 100;
+    gears.push(g.update(v, 20, now, false).gear);
+  }
+  for (let i = 1; i < gears.length; i++) assert.ok(gears[i] <= gears[i - 1], `gear rose at sample ${i}`);
+  assert.equal(gears[gears.length - 1], 0);
 });

@@ -33,6 +33,7 @@ test('R1 PWA: manifest.json, sw.js, and index.html use ./ relative URLs and all 
 
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
   for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    if (m[1].startsWith('https://')) continue; // external links (e.g. donation link) are fine
     assert.ok(m[1].startsWith('./'), `index.html URL must start with ./: ${m[1]}`);
   }
 });

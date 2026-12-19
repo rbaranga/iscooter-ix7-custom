@@ -22,6 +22,7 @@
           <button id="initDemoBtn" class="initDemoBtn" type="button">Try Demo Mode</button>
         </div>
         <div id="initStatus" class="status" hidden></div>
+        <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
       </div>
     </section>
 
@@ -280,8 +281,8 @@
 
         <div id="hGate" class="hGate" data-gear="0" role="group" aria-label="H-pattern gear shifter">
           <div class="hTrack" aria-hidden="true">
+            <div class="hCross"></div> <!-- first: legs paint over its ends, no line across them -->
             <div class="hLeg hLegLeft"></div>
-            <div class="hCross"></div>
             <div class="hLeg hLegRight"></div>
             <div class="hPivot"></div>
           </div>
@@ -392,6 +393,27 @@
             </div>
             <input id="limitSlider" class="limitSlider" type="range" min="6" max="60" step="1" value="20" aria-label="Speed limit">
           </div>
+        </section>
+
+        <section class="card">
+          <h2 class="secTitle">Support</h2>
+          <p class="infoText">Free and open source. Source code and issues on GitHub; if it is useful to you:</p>
+          <div class="linkRow">
+            <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+            <a class="coffeeLink" href="https://github.com/rbaranga/iscooter-ix7-custom" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="secTitle">Debug Log</h2>
+          <div class="controlRow">
+            <button id="debugToggleBtn" class="btn" type="button" aria-pressed="false">Debug log: off</button>
+          </div>
+          <div class="controlRow debugBtns">
+            <button id="debugDownloadBtn" class="btn" type="button">Download</button>
+            <button id="debugClearBtn" class="btn" type="button">Clear</button>
+          </div>
+          <p id="debugInfo" class="infoText">0 lines kept on this device</p>
         </section>
 
         <section class="card">

@@ -15,6 +15,9 @@
 import { buildFrame, parseFrame } from './crc.js';
 import { OP, QUERY_TYPE } from './controls.js';
 import { wakeLock } from './wake-lock.js';
+import { debugLog } from './debuglog.js';
+
+const hex = (u8) => Array.from(u8, (x) => x.toString(16).padStart(2, '0')).join('');
 
 const HEARTBEAT_MS = 1000;
 const CONFIRM_TIMEOUT_MS = 2000;
@@ -101,11 +104,19 @@ export class Ble {
   }
 
   async scan() {
+    debugLog.log('ble', 'scan: requesting device');
     if (this.transport && typeof this.transport.scan === 'function') {
       return this.transport.scan();
     }
     if (typeof navigator !== 'undefined' && navigator.bluetooth) {
-      return await navigator.bluetooth.requestDevice(BLE_SCAN_OPTIONS);
+      try {
+        const dev = await navigator.bluetooth.requestDevice(BLE_SCAN_OPTIONS);
+        debugLog.log('ble', 'scan: picked device', { name: dev && dev.name, id: dev && dev.id });
+        return dev;
+      } catch (err) {
+        debugLog.log('ble', 'scan: failed', `${err.name}: ${err.message}`);
+        throw err;
+      }
     }
     throw new Error('Web Bluetooth is not available and no transport was provided');
   }
@@ -161,6 +172,7 @@ export class Ble {
       device.addEventListener('gattserverdisconnected', this._boundDisconnected);
     }
 
+    debugLog.log('ble', 'gatt connect…');
     this.server = useTransport
       ? await this.transport.connect(device)
       : await device.gatt.connect();
@@ -197,6 +209,7 @@ export class Ble {
       throw new Error('GATT server disconnected during connect');
     }
 
+    debugLog.log('ble', 'characteristics ready, acquiring wake lock');
     await wakeLock.acquire();
     if (this._linkLostDuringConnect || this.intentionalDisconnect) {
       await wakeLock.release();
@@ -204,6 +217,7 @@ export class Ble {
     }
 
     this.connected = true;
+    debugLog.log('ble', 'connected');
     this.reconnectDelay = this.reconnectBaseMs;
     this._startHeartbeat();
     this._processQueue();
@@ -236,11 +250,13 @@ export class Ble {
     try {
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         this._linkLostDuringConnect = false;
+        debugLog.log('ble', `connect attempt ${attempt}/${maxAttempts}`);
         try {
           await this._connectOnce(device);
           return this;
         } catch (err) {
           lastError = err;
+          debugLog.log('ble', `connect attempt ${attempt} failed`, `${err.name}: ${err.message}`);
           await this._cleanupPartial(device);
           if (this.intentionalDisconnect || attempt >= maxAttempts) {
             throw err;
@@ -260,6 +276,7 @@ export class Ble {
   }
 
   async disconnect() {
+    debugLog.log('ble', 'disconnect requested by user');
     this.intentionalDisconnect = true;
     this._stopReconnect();
     this._stopHeartbeat();
@@ -285,6 +302,7 @@ export class Ble {
   onLinkLost() {
     if (!this.connected && !this.connecting) return;
     const wasConnected = this.connected;
+    debugLog.log('ble', 'LINK LOST', { wasConnected, connecting: this.connecting, pendingWrites: this.pending.length });
     if (this.connecting) {
       this._linkLostDuringConnect = true;
     }
@@ -311,12 +329,14 @@ export class Ble {
       return Promise.reject(new Error('not connected'));
     }
     const frame = buildFrame(cmd, type, payload);
+    if (cmd !== OP.HEARTBEAT) debugLog.log('tx', `cmd=0x${cmd.toString(16)} type=0x${type.toString(16)}`, hex(frame));
     const item = { frame, resolve: null, reject: null, timer: null };
     const promise = new Promise((res, rej) => { item.resolve = res; item.reject = rej; });
     // Register for confirmation before sending, so an incoming ACK can match immediately
     const timer = setTimeout(() => {
       const pIdx = this.pending.indexOf(item);
       if (pIdx >= 0) this.pending.splice(pIdx, 1);
+      debugLog.log('ble', 'write confirmation timeout', `cmd=0x${item.frame[2].toString(16)}`);
       item.reject(new Error('confirmation timeout'));
     }, this.confirmTimeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
@@ -338,7 +358,11 @@ export class Ble {
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       : new Uint8Array(data);
     const frame = parseFrame(b);
-    if (!frame) return;
+    const t = Date.now();
+    if (this._lastRx && t - this._lastRx > 1500) debugLog.log('ble', `rx gap ${t - this._lastRx} ms`);
+    this._lastRx = t;
+    if (!frame) { debugLog.log('rx', 'bad frame (crc/format)', hex(b)); return; }
+    if (frame.cmd !== 0x20 && frame.cmd !== 0x21) debugLog.log('rx', `cmd=0x${frame.cmd.toString(16)} type=0x${frame.type.toString(16)}`, hex(b));
     // Match incoming frame to a pending write confirmation by cmd
     const idx = this.pending.findIndex((item) => item.frame[2] === frame.cmd);
     if (idx >= 0) {
@@ -389,7 +413,7 @@ export class Ble {
 
   async _heartbeat() {
     if (!this.connected) return;
-    try { await this.write(OP.HEARTBEAT, QUERY_TYPE, []); } catch (err) { /* retry next tick */ }
+    try { await this.write(OP.HEARTBEAT, QUERY_TYPE, []); } catch (err) { debugLog.log('ble', 'heartbeat failed', err.message); }
   }
 
   _startHeartbeat() {
@@ -405,6 +429,7 @@ export class Ble {
   _scheduleReconnect() {
     this._stopReconnect();
     if (!this.device || this.intentionalDisconnect) return;
+    debugLog.log('ble', `reconnect in ${this.reconnectDelay} ms`);
     this.reconnectTimer = setTimeout(() => this._reconnect(), this.reconnectDelay);
     if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, RECONNECT_MAX_MS);
@@ -419,6 +444,7 @@ export class Ble {
     try {
       await this.connect(this.device);
     } catch (err) {
+      debugLog.log('ble', 'reconnect failed', `${err.name}: ${err.message}`);
       this._scheduleReconnect();
     }
   }

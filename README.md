@@ -67,3 +67,11 @@ npm test
 ## License
 
 MIT. See Niz0m/iscooter-ix4-custom (MIT) for the original iX4 inspiration.
+
+## Debug log
+
+Settings → *Debug log* switches on a local log (BLE connect attempts, link loss, reconnects, writes, non-telemetry frames, gear shifts, a 1 s telemetry summary, page visibility). It stays on the device (localStorage, newest 3000 lines) until you press *Download*.
+
+## Landscape
+
+On phones in landscape the speedometer and battery sit on the left, the gearbox and info cards on the right.

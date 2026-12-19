@@ -6,6 +6,7 @@ import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
+import { debugLog } from './debuglog.js';
 
 const GEAR_LABELS = ['Walk', 'Eco', 'Race', 'Sport'];
 const GEAR_KMH = [6, 10, 15, 20];
@@ -21,6 +22,14 @@ const H_GATE_COORDS = [
 const SHIFTER_ANIM_MS = 220;
 // Temperature gauge gradient stops (must match .subSpeedFill in styles.css): [% of 0-80 °C, r, g, b]
 const TEMP_STOPS = [[0, 0, 212, 255], [35, 0, 245, 160], [70, 255, 210, 31], [100, 255, 68, 68]];
+
+// Battery bar segment colours (3 segments per band, 4 in the last), lowest first
+const BATTERY_BANDS = ['#ff3b30', '#ff6224', '#ff8f1f', '#f2c01d', '#9de036', '#3ce068', '#00f59b'];
+
+function batteryColor(pct) {
+  const active = Math.round((Math.max(0, Math.min(100, pct || 0)) / 100) * 22); // lit segments of 22
+  return BATTERY_BANDS[Math.min(BATTERY_BANDS.length - 1, Math.floor((Math.max(active, 1) - 1) / 3))];
+}
 
 function tempColor(pct) {
   let k = 1;
@@ -89,6 +98,7 @@ export class Dashboard {
     if (this._refs.tempColdIcon) this._refs.tempColdIcon.hidden = true;
     if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
     this._wireControls();
+    this._wireDebug();
     this._setHGateGear(this.gearbox.gear);
     this._updateDrivePills();
     this._updateTopButtons();
@@ -97,6 +107,7 @@ export class Dashboard {
         this.connected = isConn;
         this.gearbox.setConnectionState(isConn);
         this.gearbox.setWakeLock(wakeLock.active);
+        debugLog.log('ui', `connection change connected=${isConn} reason=${reason}`);
         if (isConn && !this.demoMode) {
           this._startBleTelemetry();
         } else if (!isConn && !this.demoMode) {
@@ -234,11 +245,31 @@ export class Dashboard {
       this.gearbox.setWakeLock(wakeLock.active);
       if (this.gearbox.mode === 'Open') {
         const prevGear = this.gearbox.gear;
-        const gb = this.gearbox.update(telemetry.speed, reportedMax);
+        const ext = extended || this._lastExtended;
+        const throttle = ext ? (ext.power > 5 || ext.current > 0.1) : undefined; // same rule as the energy flow
+        const gb = this.gearbox.update(telemetry.speed, reportedMax, undefined, throttle);
+        if (gb.gear !== prevGear) {
+          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
+        }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._sendControl(controls.setRidingMode(gb.gear));
         }
       }
+    }
+
+    if (this._lastModeLogged !== telemetry.speedMode) {
+      debugLog.log('gear', `telemetry mode ${this._lastModeLogged ?? '-'} -> ${telemetry.speedMode}`, { speed: telemetry.speed, demo: this.demoMode });
+      this._lastModeLogged = telemetry.speedMode;
+    }
+    const nowMs = Date.now();
+    if (nowMs - (this._lastTelLog || 0) >= 1000) {
+      this._lastTelLog = nowMs;
+      debugLog.log('tel', 'summary', {
+        speed: telemetry.speed, mode: telemetry.speedMode, limit: telemetry.speedLimit, bat: telemetry.battery,
+        brake: telemetry.brake, locked: telemetry.locked, drive: telemetry.twoWheelDrive ? '2wd' : '1wd',
+        gearboxGear: this.gearbox.gear, gearboxMode: this.gearbox.mode, wakeLock: wakeLock.active,
+        ...(extended || this._lastExtended ? { V: (extended || this._lastExtended).voltage, A: (extended || this._lastExtended).current, W: (extended || this._lastExtended).power, tempC: (extended || this._lastExtended).motorTemp } : {}),
+      });
     }
 
     this._render(telemetry, extended || this._lastExtended);
@@ -283,7 +314,10 @@ export class Dashboard {
       r.subSpeedFill.setAttribute?.('data-temp', String(Math.round(temp)));
       r.subSpeedFill.setAttribute?.('data-pct', tempPct.toFixed(1));
     }
-    if (r.motorTempNum) r.motorTempNum.textContent = hasTemp ? `${Math.round(temp)}°` : '';
+    if (r.motorTempNum) {
+      r.motorTempNum.textContent = hasTemp ? `${Math.round(temp)}°` : '';
+      if (r.motorTempNum.style) r.motorTempNum.style.color = hasTemp ? tempColor(tempPct) : ''; // colour at the gauge tip
+    }
     if (r.tempColdIcon) r.tempColdIcon.hidden = !(hasTemp && temp < 10);
     if (r.tempWarnIcon) r.tempWarnIcon.hidden = !(hasTemp && temp > 80);
 
@@ -311,7 +345,7 @@ export class Dashboard {
     // Battery / segmented bar / voltage / current / power
     if (r.battery) {
       r.battery.textContent = `${t.battery} %`;
-      if (r.battery.style) r.battery.style.color = tempColor(tempPct); // same colour as the temperature gauge tip
+      if (r.battery.style) r.battery.style.color = batteryColor(t.battery); // colour of the top lit battery segment
     }
     this._renderBatterySegments(t.battery);
     if (r.voltage) r.voltage.textContent = ext ? ext.voltage.toFixed(2) + ' V' : '— V';
@@ -594,7 +628,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -640,6 +674,7 @@ export class Dashboard {
   }
 
   _setStatus(msg, kind) {
+    debugLog.log('ui', `status: ${msg}`, kind || '');
     const cls = kind ? `status ${kind}` : 'status';
     if (this._refs.appStatus) {
       this._refs.appStatus.textContent = msg;
@@ -681,6 +716,7 @@ export class Dashboard {
       return false;
     }
 
+    debugLog.log('ui', `speed limit -> ${value} km/h (board max ${max})`);
     this.speedLimit = value;
     this._sendControl(controls.speedLimit(value));
     if (this.demoMode && this.simulator) this.simulator.setSpeedLimit(value);
@@ -870,6 +906,38 @@ export class Dashboard {
     }
   }
 
+  // Debug log card in Settings + page lifecycle events that often explain BLE drops.
+  _wireDebug() {
+    const r = this._refs;
+    const sync = () => {
+      if (r.debugToggleBtn) {
+        r.debugToggleBtn.textContent = `Debug log: ${debugLog.enabled ? 'ON' : 'off'}`;
+        r.debugToggleBtn.setAttribute?.('aria-pressed', String(debugLog.enabled));
+        r.debugToggleBtn.classList?.toggle('active', debugLog.enabled);
+      }
+      if (r.debugInfo) r.debugInfo.textContent = `${debugLog.lines.length} lines kept on this device`;
+    };
+    if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
+    if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
+    if (r.debugClearBtn) r.debugClearBtn.addEventListener('click', () => debugLog.clear());
+    debugLog.onChange(sync);
+    sync();
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        debugLog.log('page', `visibility ${document.visibilityState}`, { wakeLock: wakeLock.active });
+        if (document.visibilityState === 'hidden') debugLog.flush();
+      });
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('online', () => debugLog.log('page', 'online'));
+      window.addEventListener('offline', () => debugLog.log('page', 'offline'));
+      window.addEventListener('pagehide', () => debugLog.flush());
+      window.addEventListener('error', (e) => debugLog.log('page', 'js error', `${e.message} @${e.filename}:${e.lineno}`));
+      window.addEventListener('unhandledrejection', (e) => debugLog.log('page', 'unhandled rejection', String(e.reason)));
+    }
+    debugLog.log('page', 'app start', { demo: this.demoMode });
+  }
+
   async _toggleConnection() {
     if (this.demoMode || !this.ble) return;
     try {
@@ -940,6 +1008,7 @@ export class Dashboard {
     try {
       await this.ble.write(ctl.cmd, ctl.type, ctl.payload);
     } catch (err) {
+      debugLog.log('ui', `write failed cmd=0x${ctl.cmd.toString(16)}`, err.message);
       this._setStatus('Write failed: ' + err.message, 'error');
     }
   }
