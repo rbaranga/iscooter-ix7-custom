@@ -876,7 +876,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v29'"));
+  assert.ok(sw.includes("'ix7pro-de-v30'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1110,12 +1110,12 @@ test('Dashboard: acceleration indicator arc goes right/green when accelerating, 
   const dash = new Dashboard({ el: doc });
   dash.init();
   const arc = map.get('accelArc');
-  dash._decelKmhS = -3; dash._renderAccel();
+  dash._decelKmhS = -5; dash._renderAccel();
   assert.equal(arc.getAttribute('stroke'), '#19ff8c');
-  assert.match(arc.getAttribute('d'), / 0 0 1 2\d\d\./); // sweep right: end x > 160
-  dash._decelKmhS = 3; dash._renderAccel();
+  assert.match(arc.getAttribute('d'), / 0 0 1 24[67]\.\d+ 190\./); // full scale: 120 deg to the right
+  dash._decelKmhS = 10; dash._renderAccel();
   assert.equal(arc.getAttribute('stroke'), '#ff4d4d');
-  assert.match(arc.getAttribute('d'), / 0 0 0 \d\d\./); // sweep left: end x < 100
+  assert.match(arc.getAttribute('d'), / 0 0 0 7[23]\.\d+ 190\./); // saturates at 120 deg to the left
   dash._decelKmhS = 0.05; dash._renderAccel();
   assert.equal(arc.getAttribute('d'), '');
 });

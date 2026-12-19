@@ -31,6 +31,7 @@ const UP_AFTER_DOWN_MS = 1500;         // after a downshift, no upshift before t
 const DECEL_MIN = 0.4;                 // km/h per s that counts as "slowing down" 
 const DWELL_MS = 700;           // min time between shifts after an upshift / emergency drop
 const DOWN_DWELL_MS = 200;      // min time before a downshift (700 ms right after an upshift)
+const DECEL_TAU_MS = 300;       // time constant of the deceleration smoothing
 const LOOKAHEAD_S = 0.4;        // predict speed this far ahead while decelerating
 const MIN_DT_MS = 50;           // ignore decel estimates from samples closer than this
 const MAX_DT_MS = 1000;         // ... or further apart than this
@@ -100,7 +101,8 @@ export class Gearbox {
     if (prev && now - prev.t >= MIN_DT_MS) {
       if (now - prev.t <= MAX_DT_MS) {
         const inst = (prev.speed - speedKmh) / ((now - prev.t) / 1000);
-        this._decel = 0.7 * this._decel + 0.3 * inst;
+        const alpha = 1 - Math.exp(-(now - prev.t) / DECEL_TAU_MS); // same smoothing at 10 Hz and at the real ~1-2 Hz
+        this._decel += alpha * (inst - this._decel);
       } else {
         this._decel = 0;
       }

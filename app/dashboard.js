@@ -50,6 +50,7 @@ function tempColor(pct) {
 }
 const KMH_TO_MPH = 0.621371;
 const GATE_H = 152;           // natural height of the H-gate in px (see .hGate)
+const ACC_FULL_KMH_S = 5;      // acceleration indicator: full scale
 const TOP_KMH = 20;            // gear 3 cap; the controller never goes faster (tested with a limit of 60)
 
 function fmtVer(v) {
@@ -1129,14 +1130,16 @@ export class Dashboard {
   }
 
   // Acceleration indicator on the speedometer: an arc from the 10 mark (top) to the right in green while
-  // accelerating, to the left in red while slowing down. Full deflection (40 deg) at 3 km/h per second.
+  // accelerating, to the left in red while slowing down. Full deflection (120 deg = the whole half of the
+  // speedometer arc) at 5 km/h per second: the peak acceleration of the 2026-12-19 ride was 5.1-5.3 km/h/s
+  // (braking peaked at 12-15 km/h/s in a hard stop; that saturates).
   _renderAccel() {
     const arc = this._refs.accelArc;
     if (!arc) return;
     const a = -(this._decelKmhS || 0); // km/h per s, + = accelerating
-    const frac = Math.max(-1, Math.min(1, a / 3));
+    const frac = Math.max(-1, Math.min(1, a / ACC_FULL_KMH_S));
     if (Math.abs(frac) < 0.05) { arc.setAttribute?.('d', ''); return; }
-    const R = 100; const phi = (Math.abs(frac) * 40 * Math.PI) / 180;
+    const R = 100; const phi = (Math.abs(frac) * 120 * Math.PI) / 180;
     const x = 160 + Math.sin(phi) * R * Math.sign(frac); const y = 140 - Math.cos(phi) * R;
     arc.setAttribute?.('d', `M 160 ${140 - R} A ${R} ${R} 0 0 ${frac > 0 ? 1 : 0} ${x.toFixed(2)} ${y.toFixed(2)}`);
     arc.setAttribute?.('stroke', frac > 0 ? '#19ff8c' : '#ff4d4d');
