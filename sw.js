@@ -1,7 +1,7 @@
 // Service Worker for iX7 Pro DE PWA (R1, R2).
 // Offline-first cache. All URLs relative (./) for GitHub Pages subpath hosting.
 
-const CACHE_NAME = 'ix7pro-de-v16';
+const CACHE_NAME = 'ix7pro-de-v17';
 const ASSETS = [
   './',
   './index.html',
@@ -25,7 +25,7 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))) // skip the HTTP cache (GitHub Pages: max-age 10 min)
       .then(() => self.skipWaiting())
   );
 });
@@ -35,7 +35,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    fetch(event.request).then((resp) => {
+    // 'no-cache' = always revalidate: a stale HTTP-cached module next to a new index.html broke the app
+    fetch(event.request, { cache: 'no-cache' }).then((resp) => {
       if (resp.ok) {
         const clone = resp.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
