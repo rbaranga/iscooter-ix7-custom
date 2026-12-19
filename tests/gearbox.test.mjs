@@ -6,35 +6,35 @@ test('Open: starts gear 0 at standstill and upshifts immediately on takeoff with
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  assert.deepStrictEqual(g.update(0, 20), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(0), { gear: 0, mode: 'Open' });
   now = 2000; // long standstill > 700ms
-  assert.deepStrictEqual(g.update(0, 20), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(0), { gear: 0, mode: 'Open' });
   now = 2050; // immediate takeoff 50ms later
-  assert.deepStrictEqual(g.update(5.0, 20), { gear: 1, mode: 'Open' });
+  assert.deepStrictEqual(g.update(5.0), { gear: 1, mode: 'Open' });
 });
 
 test('Open: upshift sequence 0->1->2->3 with DE.1.00 thresholds', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  assert.deepStrictEqual(g.update(0, 20), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(0), { gear: 0, mode: 'Open' });
   now = 100;
-  assert.deepStrictEqual(g.update(6, 20), { gear: 1, mode: 'Open' });
+  assert.deepStrictEqual(g.update(6), { gear: 1, mode: 'Open' });
   now = 200;
-  assert.deepStrictEqual(g.update(10, 20), { gear: 1, mode: 'Open' }); // dwell blocks 1->2
+  assert.deepStrictEqual(g.update(10), { gear: 1, mode: 'Open' }); // dwell blocks 1->2
   now = 900;
-  assert.deepStrictEqual(g.update(10, 20), { gear: 2, mode: 'Open' }); // 1->2 at >= 9.0
+  assert.deepStrictEqual(g.update(10), { gear: 2, mode: 'Open' }); // 1->2 at >= 9.0
   now = 900;
-  assert.deepStrictEqual(g.update(13.9, 20), { gear: 2, mode: 'Open' });
+  assert.deepStrictEqual(g.update(13.9), { gear: 2, mode: 'Open' });
   now = 1600;
-  assert.deepStrictEqual(g.update(14.0, 20), { gear: 3, mode: 'Open' }); // 2->3 at >= 14.0
+  assert.deepStrictEqual(g.update(14.0), { gear: 3, mode: 'Open' }); // 2->3 at >= 14.0
 });
 
 test('Open: full up/down sequence with hysteresis deadband', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  const step = (speed, ms) => { now += ms; g._prev = null; /* isolate pure thresholds from look-ahead */ return g.update(speed, 20); };
+  const step = (speed, ms) => { now += ms; g._prev = null; /* isolate pure thresholds from look-ahead */ return g.update(speed); };
   step(0, 100);
   assert.deepStrictEqual(step(6, 0), { gear: 1, mode: 'Open' });
   assert.deepStrictEqual(step(10, 600), { gear: 1, mode: 'Open' });
@@ -52,41 +52,15 @@ test('Open: emergency drop to gear 0 at <= 0.5 km/h after dwell', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setConnectionState(true); g.setWakeLock(true);
-  g.update(15, 20); now = 900; // steady 15 km/h (a 20 -> 15 drop would count as slowing and block the upshift)
-  assert.deepStrictEqual(g.update(15, 20), { gear: 2, mode: 'Open' });
+  g.update(15); now = 900; // steady 15 km/h (a 20 -> 15 drop would count as slowing and block the upshift)
+  assert.deepStrictEqual(g.update(15), { gear: 2, mode: 'Open' });
   now = 1600;
-  assert.deepStrictEqual(g.update(0.3, 20), { gear: 2, mode: 'Open' }); // dwell starts
+  assert.deepStrictEqual(g.update(0.3), { gear: 2, mode: 'Open' }); // dwell starts
   now = 2300;
-  assert.deepStrictEqual(g.update(0.3, 20), { gear: 0, mode: 'Open' }); // drop after 700ms
-  assert.deepStrictEqual(g.update(6, 20), { gear: 0, mode: 'Open' }); // dwell blocks immediate re-up
+  assert.deepStrictEqual(g.update(0.3), { gear: 0, mode: 'Open' }); // drop after 700ms
+  assert.deepStrictEqual(g.update(6), { gear: 0, mode: 'Open' }); // dwell blocks immediate re-up
   now = 3200;
-  assert.deepStrictEqual(g.update(6, 20), { gear: 1, mode: 'Open' });
-});
-
-test('Open: thresholds do not scale up when maxSpeed > 20 (gear caps stay 6/10/15/20)', () => {
-  let now = 0;
-  const g = new Gearbox({ now: () => now });
-  g.setConnectionState(true); g.setWakeLock(true);
-  g.update(0, 25); now = 900;
-  assert.deepStrictEqual(g.update(5.0, 25), { gear: 1, mode: 'Open' });
-});
-
-test('Open: thresholds scale dynamically when maxSpeed < 20 (e.g. 15 km/h)', () => {
-  let now = 0;
-  const g = new Gearbox({ now: () => now });
-  g.setConnectionState(true); g.setWakeLock(true);
-  // maxSpeed = 15 -> scale = 0.75: up = [3.75, 6.75, 10.5], down = [2.625, 5.625, 9.375]
-  g.update(0, 15);
-  now = 900;
-  assert.deepStrictEqual(g.update(3.7, 15), { gear: 0, mode: 'Open' });
-  assert.deepStrictEqual(g.update(3.75, 15), { gear: 1, mode: 'Open' });
-  now = 1600;
-  assert.deepStrictEqual(g.update(6.7, 15), { gear: 1, mode: 'Open' });
-  assert.deepStrictEqual(g.update(6.75, 15), { gear: 2, mode: 'Open' });
-  now = 2300;
-  assert.deepStrictEqual(g.update(10.5, 15), { gear: 3, mode: 'Open' });
-  now = 3000;
-  assert.deepStrictEqual(g.update(9.3, 15), { gear: 2, mode: 'Open' });
+  assert.deepStrictEqual(g.update(6), { gear: 1, mode: 'Open' });
 });
 
 test('setGear switches mode to Closed and holds selected gear', () => {
@@ -95,28 +69,28 @@ test('setGear switches mode to Closed and holds selected gear', () => {
   g.setConnectionState(true); g.setWakeLock(true);
   g.setGear(3);
   assert.equal(g.mode, 'Closed');
-  assert.deepStrictEqual(g.update(0, 20), { gear: 3, mode: 'Closed' });
-  assert.deepStrictEqual(g.update(20, 20), { gear: 3, mode: 'Closed' });
+  assert.deepStrictEqual(g.update(0), { gear: 3, mode: 'Closed' });
+  assert.deepStrictEqual(g.update(20), { gear: 3, mode: 'Closed' });
   g.setGear(1);
-  assert.deepStrictEqual(g.update(15, 20), { gear: 1, mode: 'Closed' });
+  assert.deepStrictEqual(g.update(15), { gear: 1, mode: 'Closed' });
 });
 
 test('Open: holds gear 0 without BLE connection or wake lock', () => {
   let now = 0;
   const g = new Gearbox({ now: () => now });
   g.setWakeLock(true);
-  assert.deepStrictEqual(g.update(20, 20), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(20), { gear: 0, mode: 'Open' });
   g.setConnectionState(true);
   g.setWakeLock(false);
-  assert.deepStrictEqual(g.update(20, 20), { gear: 0, mode: 'Open' });
+  assert.deepStrictEqual(g.update(20), { gear: 0, mode: 'Open' });
   g.setWakeLock(true);
-  assert.deepStrictEqual(g.update(20, 20), { gear: 1, mode: 'Open' });
+  assert.deepStrictEqual(g.update(20), { gear: 1, mode: 'Open' });
 });
 
 // Feed speed samples every 100 ms (10 Hz like the scooter), return the gear after each.
 function ride(g, startMs, samples) {
   let now = startMs;
-  return samples.map((v) => { now += 100; return { v, gear: g.update(v, 20, now).gear }; });
+  return samples.map((v) => { now += 100; return { v, gear: g.update(v, now).gear }; });
 }
 function gearboxInGear(gear) {
   const g = new Gearbox({ now: () => 0 });
@@ -141,7 +115,7 @@ test('Open: cruising at the upshift point does not flap (log 2026-12-19: 14.5 km
   for (let i = 0; i < 400; i++) {
     now += 100;
     const v = 14.6 + 0.7 * Math.sin(i / 8);
-    const gear = g.update(v, 20, now, Math.cos(i / 8) > 0).gear;
+    const gear = g.update(v, now, Math.cos(i / 8) > 0).gear;
     if (gear !== prev) { shifts++; prev = gear; }
   }
   assert.ok(shifts <= 1, `shifts: ${shifts}`);
@@ -162,21 +136,21 @@ test('Open: hard braking skips gears and is not blocked by the upshift dwell for
   // right after an upshift a downshift waits the full 700 ms dwell
   const h = new Gearbox({ now: () => 0 });
   h.setConnectionState(true); h.setWakeLock(true);
-  h.update(0, 20, 0);
-  assert.equal(h.update(6, 20, 800).gear, 1); // up
-  assert.equal(h.update(3, 20, 1000).gear, 1); // 200 ms after upshift: held
-  assert.equal(h.update(3, 20, 1600).gear, 0); // >= 700 ms: drops
+  h.update(0, 0);
+  assert.equal(h.update(6, 800).gear, 1); // up
+  assert.equal(h.update(3, 1000).gear, 1); // 200 ms after upshift: held
+  assert.equal(h.update(3, 1600).gear, 0); // >= 700 ms: drops
 });
 
 test('Open: never upshifts without throttle (coasting/regen), upshifts with throttle', () => {
   const g = gearboxInGear(1);
   // speed above the 9 km/h upshift point but coasting: throttle=false -> stays in gear 1
   for (const v of [9.5, 9.6, 9.7, 9.8, 9.9, 10, 10]) {
-    assert.equal(g.update(v, 20, 1000 + v * 1000, false).gear, 1);
+    assert.equal(g.update(v, 1000 + v * 1000, false).gear, 1);
   }
-  assert.equal(g.update(10.2, 20, 20000, true).gear, 2); // throttle applied -> up
+  assert.equal(g.update(10.2, 20000, true).gear, 2); // throttle applied -> up
   const h = gearboxInGear(1);
-  assert.equal(h.update(9.6, 20, 1000).gear, 2); // unknown throttle (undefined): old behaviour
+  assert.equal(h.update(9.6, 1000).gear, 2); // unknown throttle (undefined): old behaviour
 });
 
 test('Open: no down/up/down flapping while braking from 20 to 0 (log 2026-12-19 case)', () => {
@@ -185,18 +159,10 @@ test('Open: no down/up/down flapping while braking from 20 to 0 (log 2026-12-19 
   const gears = [];
   for (let v = 20; v >= 0.6; v -= 0.1) { // 1 km/h per s at 10 Hz, no throttle
     now += 100;
-    gears.push(g.update(v, 20, now, false).gear);
+    gears.push(g.update(v, now, false).gear);
   }
   for (let i = 1; i < gears.length; i++) assert.ok(gears[i] <= gears[i - 1], `gear rose at sample ${i}`);
   assert.equal(gears[gears.length - 1], 0);
-});
-
-test('Open: a speed limit above 20 km/h does not move the upshift points (log 2026-12-19: limit 60 held gear 0)', () => {
-  const g = new Gearbox({ maxSpeed: 60 });
-  g.setConnectionState(true); g.setWakeLock(true);
-  let now = 0, gear = 0;
-  for (let i = 0; i < 30; i++) { now += 100; gear = g.update(5.6, 60, now, true).gear; }
-  assert.equal(gear, 1, 'upshifts at 5 km/h, not at 15');
 });
 
 test('adopt() takes the scooter gear and restarts the shift dwell', () => {

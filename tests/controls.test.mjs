@@ -53,11 +53,6 @@ test('unit 0x3C: 0 = km/h / 1 = mph with TYPE 0x02', () => {
   assert.deepStrictEqual(controls.unit(1), { cmd: 0x3c, type: 0x02, payload: [1] });
 });
 
-test('speedLimit 0x36 [v] with TYPE 0x02', () => {
-  assert.deepStrictEqual(controls.speedLimit(20), { cmd: 0x36, type: 0x02, payload: [20] });
-  assert.deepStrictEqual(controls.speedLimit(0), { cmd: 0x36, type: 0x02, payload: [0] });
-});
-
 test('light 0x33 ch0 ON / OFF with TYPE 0x02', () => {
   assert.deepStrictEqual(controls.light(true), { cmd: 0x33, type: 0x02, payload: [0, 250, 0, 0, 0, 0] });
   assert.deepStrictEqual(controls.light(false), { cmd: 0x33, type: 0x02, payload: [0, 0, 0, 0, 0, 0] });
@@ -82,7 +77,7 @@ test('0x39 zero-start is never produced by any builder', () => {
     controls.heartbeat(), controls.connect(true), controls.currentUserCar(0),
     ...controls.hello(),
     controls.setRidingMode(1), controls.cruise(true), controls.ebrake(2),
-    controls.driveMode(1), controls.unit(0), controls.speedLimit(15),
+    controls.driveMode(1), controls.unit(0),
     controls.light(true), controls.lock(true), controls.query(0x61), controls.query(0x62),
   ];
   for (const frame of builders) {

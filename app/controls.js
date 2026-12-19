@@ -70,10 +70,6 @@ export function unit(unit) {
   return { cmd: OP.UNIT, type: TYPE, payload: [checkRange(unit, 0, 1, 'unit')] };
 }
 
-export function speedLimit(value) {
-  return { cmd: OP.SPEED_LIMIT, type: TYPE, payload: [checkRange(value, 0, 255, 'speed limit')] };
-}
-
 export function light(on) {
   // ch0: [0,250,0,0,0,0] ON / [0,0,0,0,0,0] OFF (headlight + rear light)
   return { cmd: OP.LIGHT, type: TYPE, payload: on ? [0, 250, 0, 0, 0, 0] : [0, 0, 0, 0, 0, 0] };

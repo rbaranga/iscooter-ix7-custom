@@ -380,7 +380,6 @@
         <section id="infoPanel" class="card infoCard">
           <div class="infoRow"><span>Status</span><span id="appStatus" class="status">Offline</span></div>
           <div class="infoRow"><span>Wake Lock</span><span id="wakeLockStatus">inactive</span></div>
-          <div class="infoRow"><span>0x62 Limit Bounds</span><span id="limitBounds">6 - 20 km/h</span></div>
           <p class="infoText">DE ABE P668*00: 20 km/h limit applies on public roads.</p>
         </section>
 
@@ -388,13 +387,6 @@
           <h2 class="secTitle">Scooter Controls</h2>
           <div class="controlRow">
             <button id="unitBtn" class="btn" type="button">Speed Unit: km/h</button>
-          </div>
-          <div class="limitControl">
-            <div class="limitHeader">
-              <label for="limitSlider" class="limitLabel">Speed Limit</label>
-              <span id="limitSliderVal" class="limitVal">20 km/h</span>
-            </div>
-            <input id="limitSlider" class="limitSlider" type="range" min="6" max="60" step="1" value="20" aria-label="Speed limit">
           </div>
         </section>
 
@@ -492,7 +484,6 @@
             <div class="tile"><span class="lbl">E-Brake</span><span class="val" id="ebrake">—</span></div>
             <div class="tile"><span class="lbl">Drive</span><span class="val" id="drive">1WD</span></div>
             <div class="tile"><span class="lbl">Unit</span><span class="val" id="unitSel">km/h</span></div>
-            <div class="tile"><span class="lbl">Limit</span><span class="val" id="speedLimit">20 km/h</span></div>
             <div class="tile"><span class="lbl">ZeroStart</span><span class="val" id="zeroStart">off</span></div>
           </div>
         </section>

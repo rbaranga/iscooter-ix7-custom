@@ -28,7 +28,7 @@ test('Simulator emits valid §5 0x20 and 0x21 frames with zero BLE calls', () =>
   assert.equal(ext.voltage, 53.2);
 });
 
-test('Simulator Accel raises targetSpeed to speedLimit and shifts Open gearbox; release coasts', () => {
+test('Simulator Accel raises targetSpeed to 20 km/h and shifts Open gearbox; release coasts', () => {
   let now = 0;
   const sim = new Simulator({ onTelemetry: () => {}, now: () => now });
   sim.setGearboxConnection(true, true);
@@ -36,8 +36,8 @@ test('Simulator Accel raises targetSpeed to speedLimit and shifts Open gearbox; 
   sim.setAccelerating(true);
   assert.equal(sim.targetSpeed, 20);
 
-  // Step 4 seconds in 1s chunks so gearbox dwell (700ms) advances across gears
-  for (let i = 0; i < 4; i++) {
+  // Real-like acceleration (<= 4.5 km/h/s, gear caps 6/10/15/20): 20 km/h takes about 8-10 s
+  for (let i = 0; i < 12; i++) {
     now += 1000;
     sim.step(1.0, now);
   }
@@ -109,19 +109,6 @@ test('Simulator thermal physics: holding Accel at full speed heats motorTemp > 8
   assert.ok(sim.motorTemp >= 25);
 });
 
-test('Simulator Closed-mode _speedCap scales with speedLimit / 20', () => {
-  const sim = new Simulator();
-  sim.setSpeedLimit(40);
-  sim.setAccelerating(true);
-  sim.setGear(1); // base cap 10 -> scaled 20
-  assert.equal(sim._speedCap(), 20);
-
-  sim.setSpeedLimit(15);
-  sim.setAccelerating(true);
-  sim.setGear(2); // base cap 15 -> scaled 11.25
-  assert.equal(sim._speedCap(), 11.25);
-});
-
 function regenSim(speed, { ebrake = 0, braking = false, accel = false } = {}) {
   let last = null;
   const sim = new Simulator({ onTelemetry: (ev) => { last = ev; }, now: () => 0 });
@@ -138,23 +125,25 @@ test('Simulator accelerating reports positive power', () => {
   assert.ok(h.last.extended.power > 0);
 });
 
-test('Simulator release at speed reports negative power and current', () => {
-  const h = regenSim(15);
-  h.sim.step(0.1, 0);
-  assert.ok(h.last.extended.power < 0);
-  assert.ok(h.last.extended.current < 0);
+test('Simulator release or braking at speed reads 0 W / 0 A, never negative (as the real scooter)', () => {
+  for (const opts of [{}, { braking: true }, { ebrake: 3 }]) {
+    const h = regenSim(15, opts); h.sim.step(0.1, 0);
+    assert.equal(h.last.extended.power, 0);
+    assert.equal(h.last.extended.current, 0);
+  }
 });
 
-test('Simulator braking regen exceeds coasting regen', () => {
-  const a = regenSim(15); a.sim.step(0, 0);
-  const b = regenSim(15, { braking: true }); b.sim.step(0, 0);
-  assert.ok(Math.abs(b.last.extended.power) > Math.abs(a.last.extended.power));
+test('Simulator braking slows faster than coasting; ebrake level 3 faster than 1', () => {
+  const v = (opts) => { const h = regenSim(15, opts); h.sim.step(1, 0); return h.sim.speed; };
+  assert.ok(v({ braking: true }) < v({}));
+  assert.ok(v({ ebrake: 3 }) < v({ ebrake: 1 }));
 });
 
-test('Simulator ebrake level 3 regen exceeds level 1', () => {
-  const a = regenSim(15, { ebrake: 1 }); a.sim.step(0, 0);
-  const b = regenSim(15, { ebrake: 3 }); b.sim.step(0, 0);
-  assert.ok(Math.abs(b.last.extended.power) > Math.abs(a.last.extended.power));
+test('Simulator acceleration is at most the real 4.5 km/h/s and 2WD draws more power than 1WD', () => {
+  const a = regenSim(0, { accel: true }); a.sim.step(1, 0);
+  assert.ok(a.sim.speed > 3 && a.sim.speed <= 4.5, String(a.sim.speed));
+  const w = (drive) => { const h = regenSim(3, { accel: true }); h.sim.driveMode = drive; h.sim.step(0.1, 0); return h.last.extended.power; };
+  assert.ok(w(1) > w(0));
 });
 
 test('Simulator standstill after release reports zero power', () => {

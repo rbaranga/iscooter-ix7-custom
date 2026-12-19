@@ -27,7 +27,6 @@ const SHIFTER_ANIM_MS = 220;
 // Idle readings from the real scooter are about 0.1 A / 5 W, so "throttle" needs clearly more.
 const THROTTLE_W = 20;
 const THROTTLE_A = 0.5;
-const REGEN_DECEL = 1.0; // km/h per s: slowing at least this fast without throttle counts as regen
 
 // Temperature gauge gradient stops (must match .subSpeedFill in styles.css): [% of 0-80 °C, r, g, b]
 const TEMP_STOPS = [[0, 0, 212, 255], [35, 0, 245, 160], [70, 255, 210, 31], [100, 255, 68, 68]];
@@ -50,8 +49,7 @@ function tempColor(pct) {
 }
 const KMH_TO_MPH = 0.621371;
 const GATE_H = 152;           // natural height of the H-gate in px (see .hGate)
-const LIMIT_SLIDER_MAX = 60;   // km/h; the board may refuse values above its own 0x62 max
-const LIMIT_VERIFY_MS = 1500;  // wait for the board to report the limit after a write
+const TOP_KMH = 20;            // gear 3 cap; the controller never goes faster (tested with a limit of 60)
 
 function fmtVer(v) {
   return `${v >>> 5}.${String(v & 0x1f).padStart(2, '0')}`;
@@ -73,9 +71,6 @@ export class Dashboard {
     this.driveMode = 0;
     this.unit = 0;
     this._unitUserSet = false;
-    this.limitVerifyMs = LIMIT_VERIFY_MS;
-    this.speedLimit = 20;
-    this.speedLimitBounds = { min: 6, max: 20 };
 
     this.gearbox = new Gearbox({ mode: 'Open' });
 
@@ -281,29 +276,9 @@ export class Dashboard {
       if (this._lastTelemetry) {
         this._onTelemetry({ telemetry: this._lastTelemetry, extended: ext });
       }
-    } else if (frame.cmd === 0x62 && frame.payload && frame.payload.length >= 2) {
-      const min = frame.payload[0];
-      const max = frame.payload[1];
-      this.speedLimitBounds = { min, max };
-      if (max >= min) {
-        this.speedLimit = Math.max(min, Math.min(max, this.speedLimit));
-      }
-      this.gearbox.maxSpeed = this.speedLimit;
-      if (this._refs.limitBounds) {
-        this._refs.limitBounds.textContent = `${min} - ${max} km/h`;
-      }
-      this._syncLimitSlider(this.speedLimit);
     } else if (frame.type === 0x89) {
       this._setStatus('Wrong lock PIN (0x89)', 'error');
     }
-  }
-
-  _effectiveMaxSpeed(t) {
-    const boundsMax = this.speedLimitBounds.max > 0 ? this.speedLimitBounds.max : 20;
-    if (t && t.speedLimit > 0) {
-      return t.speedLimit;
-    }
-    return this.speedLimit > 0 ? Math.min(this.speedLimit, boundsMax) : boundsMax;
   }
 
   _onTelemetry({ telemetry, extended }) {
@@ -332,13 +307,10 @@ export class Dashboard {
     this.braking = !!telemetry.brake;
     if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
     if (!this._unitUserSet) this.unit = telemetry.unit;
-    this._enforceLimit(telemetry);
-    this.speedLimit = telemetry.speedLimit;
 
     if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
 
     // Open-mode Gearbox in active BLE connection (requires BLE + Wake Lock)
-    const reportedMax = this._effectiveMaxSpeed(telemetry);
     if (!this.demoMode && this.ble && this.ble.connected) {
       this.gearbox.setConnectionState(true);
       this.gearbox.setWakeLock(wakeLock.active);
@@ -346,7 +318,7 @@ export class Dashboard {
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
-        const gb = this.gearbox.update(telemetry.speed, reportedMax, undefined, throttle);
+        const gb = this.gearbox.update(telemetry.speed, undefined, throttle);
         if (telemetry.speedMode === gb.gear) this._resyncCount = 0;
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
@@ -405,8 +377,7 @@ export class Dashboard {
     if (r.speedUnit) r.speedUnit.textContent = speedLabel;
 
     // Speedometer arc, ticks, and sub-speed pill bar
-    const reportedMax = this._effectiveMaxSpeed(t);
-    const maxScale = Math.max(1, reportedMax);
+    const maxScale = TOP_KMH;
     const gaugeKey = `${maxScale}|${this.unit}`;
     if (gaugeKey !== this._lastGaugeKey && r.speedTicks) {
       this._lastGaugeKey = gaugeKey;
@@ -446,7 +417,7 @@ export class Dashboard {
     if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[shownGear] ?? '—';
     if (r.gearKmh) {
       const baseKmh = GEAR_KMH[shownGear];
-      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * (reportedMax / 20) * f)} ${speedLabel}` : '—';
+      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * f)} ${speedLabel}` : '—';
     }
 
     this._setHGateGear(shownGear);
@@ -458,8 +429,7 @@ export class Dashboard {
     let flow = 'idle';
     if (ext) {
       if (ext.power > THROTTLE_W || ext.current > THROTTLE_A) flow = 'consume';
-      else if (ext.power < -5 || ext.current < -0.1) flow = 'regen';
-      else if (!this.demoMode && (this._decelKmhS || 0) >= REGEN_DECEL) flow = 'regen'; // inferred
+      else if (t.speed > 0) flow = 'regen'; // rolling without drawing power: the scooter never reports negative values
     }
     if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
 
@@ -506,9 +476,7 @@ export class Dashboard {
     if (r.ebrake) r.ebrake.textContent = EBRAKE_LABELS[t.ebrake] ?? '—';
     if (r.drive) r.drive.textContent = t.twoWheelDrive ? '2WD' : '1WD';
     if (r.unitSel) r.unitSel.textContent = speedLabel;
-    if (r.speedLimit) r.speedLimit.textContent = `${Math.round(t.speedLimit * f)} ${speedLabel}`;
     if (r.unitBtn) r.unitBtn.textContent = `Speed Unit: ${speedLabel}`;
-    this._syncLimitSlider(reportedMax);
     if (r.brakeStopSign) r.brakeStopSign.hidden = !this.braking;
     if (r.zeroStart) r.zeroStart.textContent = t.zeroStart ? 'off (kick)' : 'on';
 
@@ -521,21 +489,6 @@ export class Dashboard {
     if (r.fwCountry) r.fwCountry.textContent = countryLabel;
     if (r.fwSupplier) r.fwSupplier.textContent = supplierLabel;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
-  }
-
-  _syncLimitSlider(effectiveLimit) {
-    const s = this._refs.limitSlider;
-    if (!s || this._limitDragging) return;
-    const { min } = this.speedLimitBounds;
-    s.min = String(min);
-    s.max = String(LIMIT_SLIDER_MAX);
-    s.value = String(effectiveLimit);
-    this._showLimitVal(effectiveLimit);
-  }
-
-  _showLimitVal(kmh) {
-    const { f, speedLabel } = this._unitInfo();
-    if (this._refs.limitSliderVal) this._refs.limitSliderVal.textContent = `${Math.round(kmh * f)} ${speedLabel}`;
   }
 
   _unitInfo() {
@@ -745,9 +698,9 @@ export class Dashboard {
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
-      'speedLimit', 'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus', 'limitBounds',
+      'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
-      'demoPad', 'infoPanel', 'limitSlider', 'limitSliderVal',
+      'demoPad', 'infoPanel',
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
@@ -828,66 +781,6 @@ export class Dashboard {
     if (this._refs.statusDot) {
       this._refs.statusDot.className = kind ? `statusDot ${kind}` : 'statusDot';
     }
-  }
-
-  // ------------------------------------------------------------------ speed limit helper
-
-  applySpeedLimit(value) {
-    const currentSpeed = this.demoMode
-      ? (this.simulator ? this.simulator.speed : 0)
-      : (this._lastTelemetry ? this._lastTelemetry.speed : 0);
-    if (currentSpeed > 0) {
-      this._setStatus('Stop before changing speed limit', 'warn');
-      return false;
-    }
-
-    const { min, max } = this.speedLimitBounds;
-    if (!Number.isInteger(value) || value < min || value > LIMIT_SLIDER_MAX) {
-      this._setStatus(`Speed limit must be ${min}-${LIMIT_SLIDER_MAX} km/h`, 'warn');
-      return false;
-    }
-
-    debugLog.log('ui', `speed limit -> ${value} km/h (board max ${max})`);
-    this.speedLimit = value;
-    this._wantLimit = { value, sentAt: Date.now(), tries: 0 };
-    this._sendControl(controls.speedLimit(value));
-    if (this.demoMode && this.simulator) this.simulator.setSpeedLimit(value);
-    // Above the board's own max: try it, then check what the board really uses.
-    if (value > max && !this.demoMode) this._verifyLimitLater(value);
-    return true;
-  }
-
-  // The controller may fall back to its own limit later (log 2026-12-19: 60 km/h accepted, back to 20 right
-  // after a 2WD switch). If telemetry reports another limit than the one the user set, send it again:
-  // at most 3 times in a row, 3 s apart; a match resets the count.
-  _enforceLimit(t) {
-    const w = this._wantLimit;
-    if (!w || this.demoMode) return;
-    if (t.speedLimit === w.value) { w.tries = 0; return; }
-    const now = Date.now();
-    if (now - w.sentAt < 3000) return; // the telemetry may still show the old value
-    if (w.tries >= 3) {
-      debugLog.log('ui', `speed limit: controller keeps reporting ${t.speedLimit}, gave up on ${w.value}`);
-      this._wantLimit = null;
-      return;
-    }
-    w.tries++; w.sentAt = now;
-    debugLog.log('ui', `speed limit: controller reports ${t.speedLimit}, re-sending ${w.value}`, { try: w.tries });
-    this._sendControl(controls.speedLimit(w.value));
-  }
-
-  _verifyLimitLater(value) {
-    this._sendControl(controls.query(0x62));
-    clearTimeout(this._limitVerifyTimer);
-    this._limitVerifyTimer = setTimeout(() => {
-      if (this._lastTelemetry && this._lastTelemetry.speedLimit === value) return; // accepted
-      const snap = this.speedLimitBounds.max;
-      this.speedLimit = snap;
-      this._wantLimit = { value: snap, sentAt: Date.now(), tries: 0 };
-      this._sendControl(controls.speedLimit(snap));
-      this._syncLimitSlider(snap);
-      this._setStatus(`Board refused ${value} km/h — limit ${snap} km/h`, 'warn');
-    }, this.limitVerifyMs);
   }
 
   // ------------------------------------------------------------------ controls wiring
@@ -1016,22 +909,6 @@ export class Dashboard {
         this._updateTopButtons();
         this._savePref({ light: this.headlightOn });
         this._sendControl(controls.light(this.headlightOn));
-      });
-    }
-
-    // Speed limit (0x36) — blocked while moving, bounded by 0x62 min/max
-    if (r.limitSlider) {
-      r.limitSlider.addEventListener('input', () => {
-        this._limitDragging = true;
-        this._showLimitVal(Number(r.limitSlider.value));
-      });
-      r.limitSlider.addEventListener('change', () => {
-        this._limitDragging = false;
-        const ok = this.applySpeedLimit(parseInt(r.limitSlider.value, 10));
-        if (ok === false) {
-          r.limitSlider.value = String(this.speedLimit);
-          this._showLimitVal(this.speedLimit);
-        }
       });
     }
 
@@ -1331,7 +1208,7 @@ export class Dashboard {
         await this.ble.connect(device);
         this._startBleTelemetry();
         // Handshake: 0x41 [0], 0x30 [1], and query 0x62 speed limit bounds
-        const initCmds = [...controls.hello(), controls.query(0x62)];
+        const initCmds = [...controls.hello()];
         Promise.allSettled(
           initCmds.map((c) => this.ble.write(c.cmd, c.type, c.payload)),
         ).catch(() => {});
@@ -1378,8 +1255,6 @@ export class Dashboard {
         this.simulator.setDriveMode(ctl.payload[0]);
       } else if (ctl.cmd === controls.OP.UNIT) {
         this.simulator.setUnit(ctl.payload[0]);
-      } else if (ctl.cmd === controls.OP.SPEED_LIMIT) {
-        this.simulator.setSpeedLimit(ctl.payload[0]);
       } else if (ctl.cmd === controls.OP.LIGHT) {
         this.simulator.setLights(ctl.payload[1] > 0);
         this.headlightOn = ctl.payload[1] > 0;

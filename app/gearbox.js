@@ -2,7 +2,7 @@
 // Open mode: automatic upshift/downshift with hysteresis deadband, min dwell
 // between shifts, emergency drop to gear 0 at standstill. Closed mode: rider
 // selects the gear manually (override). Thresholds default [6,10,15,20] km/h
-// for DE.1.00 and scale proportionally with any positive max speed.
+// for DE.1.00 (the controller caps the gears at these speeds whatever the speed limit says).
 // Upshifts use fixed speed points. Downshifts are quicker, so the gear has already
 // dropped when the rider re-accelerates (a too-high gear kicks the scooter):
 //  - while the rider is slowing down, drop a gear 1.0 km/h below the upshift point
@@ -31,7 +31,7 @@ const MAX_DT_MS = 1000;         // ... or further apart than this
 const EMERGENCY_KMH = 0.5;
 
 export class Gearbox {
-  constructor({ mode = 'Open', now = Date.now, maxSpeed = 20 } = {}) {
+  constructor({ mode = 'Open', now = Date.now } = {}) {
     this.mode = mode; // 'Open' | 'Closed'
     this.gear = 0;
     this.lastShift = -Infinity;
@@ -41,7 +41,6 @@ export class Gearbox {
     this.lastDir = 0;  // +1 last shift was up, -1 down
     this.connected = false;
     this.wakeLock = false;
-    this.maxSpeed = maxSpeed;
     this.now = now;
   }
 
@@ -63,17 +62,10 @@ export class Gearbox {
   _now() { return typeof this.now === 'function' ? this.now() : this.now; }
 
   // throttle: true/false when the controller reports power/current, undefined if unknown
-  update(speedKmh, maxSpeed, now, throttle) {
+  update(speedKmh, now, throttle) {
     if (now === undefined) now = this._now();
-    if (typeof maxSpeed === 'number' && maxSpeed > 0) {
-      this.maxSpeed = maxSpeed;
-    }
-    const effectiveMax = this.maxSpeed > 0 ? this.maxSpeed : 20;
-    // The per-gear speed caps (6/10/15/20) do not grow with a higher speed limit (log 2026-12-19: limit 60,
-    // upshift point 15 km/h, gear 0 held at its 6 km/h cap). They only shrink for limits below 20.
-    const scale = Math.min(1, effectiveMax / 20);
-    const up = DEFAULT_UP.map((t) => t * scale);
-    const down = DEFAULT_DOWN.map((t) => t * scale);
+    const up = DEFAULT_UP;
+    const down = DEFAULT_DOWN;
 
     const canShift = this.mode === 'Open' && this.connected && this.wakeLock;
 
@@ -112,7 +104,7 @@ export class Gearbox {
 
     // Should the gear drop below `g` (g >= 1)?
     const dropBelow = (g) => predicted <= down[g - 1] ||
-      (slowing && predicted <= up[g - 1] - SLOW_HYST * scale);
+      (slowing && predicted <= up[g - 1] - SLOW_HYST);
 
     if (canShift) {
       const sinceShift = now - this.lastShift;

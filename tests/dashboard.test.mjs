@@ -121,7 +121,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'batterySegments', 'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall',
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'brakeStopSign',
-    'unitBtn', 'limitSlider', 'limitSliderVal', 'lockBtn',
+    'unitBtn', 'lockBtn',
     'accelBtn', 'brakeBtn', 'infoPanel',
     'hdrStatus', 'appStatus', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'speed', 'speedUnit', 'motorTemp',
   ]) {
@@ -140,7 +140,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearbox, and unsubscribes on disconnect', async () => {
+test('Dashboard BLE connect subscribes, routes 0x20/0x21, drives Open gearbox, and unsubscribes on disconnect', async () => {
   const { map, doc } = makeMockDomFromHtml();
   const { transport, writes, notify, listenerCount } = makeBleTransport();
   const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
@@ -156,11 +156,7 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
   const cmds = writes.map((w) => w[2]);
   assert.ok(cmds.includes(0x41));
   assert.ok(cmds.includes(0x30));
-  assert.ok(cmds.includes(0x62));
-
-  // Query 0x62 response sets bounds [6, 20]
-  notify(Uint8Array.from('1aa16204020614531f1ff1'.match(/../g).map((h) => parseInt(h, 16))));
-  assert.deepStrictEqual(dash.speedLimitBounds, { min: 6, max: 20 });
+  assert.ok(!cmds.includes(0x62), 'no speed-limit query any more');
 
   // Live 0x20 (mph unit=1, 10.0 km/h -> 6.2 mph, brake ON) + 0x21 (motorTemp=11, odo=19)
   const p20 = [
@@ -203,41 +199,6 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21/0x62, drives Open gearb
   assert.equal(ble.connected, false);
   assert.equal(dash._unsubBle, null);
   wakeLock.active = false;
-});
-
-test('Dashboard blocks 0x36 speedLimit while moving and bounds to 0x62 min/max', async () => {
-  const { map, doc } = makeMockDomFromHtml();
-  const { transport, writes } = makeBleTransport();
-  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
-  const dash = new Dashboard({ ble, el: doc, promptFn: () => '15' });
-  dash.init();
-  await map.get('statusConnBtn').dispatch('click');
-  await tick();
-
-  // Speed > 0 blocks 0x36
-  dash._lastTelemetry = {
-    lights: 0, brake: false, locked: false, battery: 90, speed: 5.0,
-    speedLimit: 20, speedMode: 0, unit: 0, twoWheelDrive: false, ebrake: 0,
-    zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20, controller: 0x20,
-    country: 3, meterSupplier: 3,
-  };
-  assert.equal(dash.applySpeedLimit(15), false);
-  assert.equal(writes.filter((w) => w[2] === 0x36).length, 0);
-
-  // Out of 0x62 bounds [6..20] rejected
-  dash._lastTelemetry.speed = 0;
-  assert.equal(dash.applySpeedLimit(61), false);
-  assert.equal(dash.applySpeedLimit(4), false);
-  assert.equal(writes.filter((w) => w[2] === 0x36).length, 0);
-
-  // Valid within [6..20] at standstill sends 0x36 TYPE 0x02
-  assert.equal(dash.applySpeedLimit(15), true);
-  await tick();
-  const w36 = writes.find((w) => w[2] === 0x36);
-  assert.ok(w36);
-  assert.equal(w36[3], 0x02);
-  assert.equal(w36[5], 15);
-  await ble.disconnect();
 });
 
 test('Dashboard Demo mode wires Accel/Brake to Simulator with zero BLE calls', async () => {
@@ -431,14 +392,6 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
   assert.equal(shell.classList.contains('mode-2wd'), true);
   assert.equal(map.get('ebrakeBtn').classList.contains('braking'), false);
   assert.equal(map.get('brakeStopSign').hidden, false);
-
-  // Dynamic gauge ticks update when maxSpeed > 20
-  dash.speedLimitBounds = { min: 6, max: 30 };
-  const p20Max30 = [...p20];
-  p20Max30[7] = 30;
-  notify(buildFrame(0x20, 0x03, new Uint8Array(p20Max30)));
-  await tick();
-  assert.ok(String(map.get('speedTicks').innerHTML).includes('>30</text>'));
 
   // Disconnect via #statusConnBtn
   await map.get('statusConnBtn').dispatch('click');
@@ -886,8 +839,9 @@ test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline
   await sendExt(3, 0.05);
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 
-  // Regen: power < -5 or current < -0.1
-  await sendExt(-85, -1.6);
+  // Regen: rolling (speed > 0) while the controller draws nothing (it never reports negative values)
+  notify(buildFrame(0x20, 0x03, new Uint8Array([0x00, 0x00, 0x00, 80, 100, 0, 0, 20, 0, 0, 0x00, 0x80, 0x21, 0x20, 0x20, 0x03, 0x03, 0x0d])));
+  await sendExt(0, 0);
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
 
   // Offline resets to idle
@@ -896,135 +850,7 @@ test('Dashboard #energyFlow data-flow transitions (consume, regen, idle, offline
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 });
 
-test('Dashboard dynamic gearbox, gearKmh, and gauge scaling with 0x62 [6, 40] and 0x20 speedLimit 40 / 15', async () => {
-  const { map, doc } = makeMockDomFromHtml();
-  const { transport, notify } = makeBleTransport();
-  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
-  const dash = new Dashboard({ ble, el: doc });
-  dash.init();
-
-  await map.get('statusConnBtn').dispatch('click');
-  await tick();
-  wakeLock.active = true;
-
-  // 0x62 reports [6, 40]
-  notify(buildFrame(0x62, 0x04, new Uint8Array([6, 40])));
-  await tick();
-  assert.deepStrictEqual(dash.speedLimitBounds, { min: 6, max: 40 });
-  assert.equal(dash.gearbox.maxSpeed, 20);
-
-  // 0x20 reports speedLimit = 40, speed = 11.0 km/h, speedMode = 2 (Race)
-  // At 40 km/h scale (2x): gear 0->1 threshold is 10.0, 1->2 is 18.0 -> shifts 0 -> 1
-  // gearKmh[2] = Math.round(15 * (40 / 20)) = 30 km/h
-  const send20 = async (speedKmh, limit, speedMode) => {
-    const rawSpeed = Math.round(speedKmh * 10);
-    const p20 = new Uint8Array([
-      0x00, 0x00, 0x00, 90,
-      rawSpeed & 0xff, 0, 0, limit, (rawSpeed >>> 8) & 0x03, 0,
-      speedMode & 0x07,
-      0x80,
-      0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
-    ]);
-    notify(buildFrame(0x20, 0x03, p20));
-    await tick();
-    dash._holdMap = {}; // drop the just-commanded gear hold: this test checks the reported mode
-    dash._render(dash._lastTelemetry, dash._lastExtended);
-  };
-
-  await send20(11.0, 40, 2);
-  assert.equal(dash.gearbox.maxSpeed, 40);
-  assert.equal(dash.gearbox.gear, 1);
-  assert.equal(map.get('gearKmh').textContent, '30 km/h');
-  assert.ok(String(map.get('speedTicks').innerHTML).includes('>40</text>'));
-
-  // Lower speedLimit = 15 (within [6, 40] bounds) scales gearKmh and gauge ticks down to 15
-  await send20(5.0, 15, 2);
-  assert.equal(dash.gearbox.maxSpeed, 15);
-  assert.equal(map.get('gearKmh').textContent, '11 km/h');
-  assert.ok(String(map.get('speedTicks').innerHTML).includes('>15</text>'));
-
-  // 0x62 narrowing bounds below current speedLimit clamps speedLimit & gearbox.maxSpeed
-  dash.speedLimit = 30;
-  notify(buildFrame(0x62, 0x04, new Uint8Array([6, 18])));
-  await tick();
-  assert.equal(dash.speedLimit, 18);
-  assert.equal(dash.gearbox.maxSpeed, 18);
-
-  wakeLock.active = false;
-  await ble.disconnect();
-});
-
-test('Dashboard #limitSlider syncs bounds on 0x62, applies on change, blocks while moving', async () => {
-  const { map, doc } = makeMockDomFromHtml();
-  const { transport, notify, writes } = makeBleTransport();
-  const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
-  const dash = new Dashboard({ ble, el: doc });
-  dash.init();
-  await map.get('statusConnBtn').dispatch('click');
-  await tick();
-
-  notify(buildFrame(0x62, 0x04, new Uint8Array([8, 25])));
-  await tick();
-  const slider = map.get('limitSlider');
-  assert.equal(slider.min, '8');
-  assert.equal(slider.max, '60');
-  assert.equal(slider.value, String(dash.speedLimit));
-
-  const send20 = async (speedKmh, limit) => {
-    const raw = Math.round(speedKmh * 10);
-    notify(buildFrame(0x20, 0x03, new Uint8Array([
-      0x00, 0x00, 0x00, 90, raw & 0xff, 0, 0, limit, (raw >>> 8) & 0x03, 0, 0, 0x80,
-      0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
-    ])));
-    await tick();
-  };
-
-  // At standstill: change applies and writes 0x36
-  await send20(0, 20);
-  slider.value = '15';
-  await slider.dispatch('change');
-  await tick();
-  assert.equal(dash.speedLimit, 15);
-  assert.ok(writes.find((w) => w[2] === 0x36 && w[5] === 15));
-
-  // Moving: change is rejected and slider resets to the current limit
-  await send20(5, 15);
-  slider.value = '10';
-  await slider.dispatch('change');
-  assert.equal(dash.speedLimit, 15);
-  assert.equal(slider.value, '15');
-  await ble.disconnect();
-});
-
-test('Dashboard speed limit above board max: kept if board reports it, else snaps back to board max', async () => {
-  for (const accepted of [true, false]) {
-    const { map, doc } = makeMockDomFromHtml();
-    const { transport, notify, writes } = makeBleTransport();
-    const ble = new Ble({ transport, heartbeatMs: 5000, confirmTimeoutMs: 50 });
-    const dash = new Dashboard({ ble, el: doc });
-    dash.limitVerifyMs = 20;
-    dash.init();
-    await map.get('statusConnBtn').dispatch('click');
-    await tick();
-    notify(buildFrame(0x62, 0x04, new Uint8Array([6, 20])));
-    dash._lastTelemetry = {
-      lights: 0, brake: false, locked: false, battery: 90, speed: 0, speedLimit: 20, speedMode: 0,
-      unit: 0, twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21,
-      meter: 0x20, controller: 0x20, country: 3, meterSupplier: 3,
-    };
-    const slider = map.get('limitSlider');
-    slider.value = '35';
-    await slider.dispatch('change');
-    assert.ok(writes.find((w) => w[2] === 0x36 && w[5] === 35), 'tries the higher value');
-    if (accepted) dash._lastTelemetry.speedLimit = 35;
-    await new Promise((r) => setTimeout(r, 80));
-    assert.equal(dash.speedLimit, accepted ? 35 : 20);
-    assert.equal(slider.value, accepted ? '35' : '20');
-    await ble.disconnect();
-  }
-});
-
-test('Dashboard unit toggle switches speed, distance, limit and gauge labels', async () => {
+test('Dashboard unit toggle switches speed, distance and gauge labels', async () => {
   const { map, doc } = makeMockDomFromHtml();
   const sim = new Simulator();
   const dash = new Dashboard({ simulator: sim, el: doc });
@@ -1035,7 +861,6 @@ test('Dashboard unit toggle switches speed, distance, limit and gauge labels', a
   await map.get('unitBtn').dispatch('click');
   assert.equal(map.get('speedUnit').textContent, 'mph');
   assert.equal(map.get('unitBtn').textContent, 'Speed Unit: mph');
-  assert.equal(map.get('speedLimit').textContent, '12 mph');
   assert.ok(map.get('odo').textContent.endsWith(' mi'));
   sim.stop();
 });
@@ -1045,13 +870,13 @@ test('Dashboard init screen hides status unless error/warn', () => {
   assert.match(html, /<div id="initStatus" class="status" hidden>/);
 });
 
-test('Dashboard Settings markup: stop sign in .gaugeWrap, slider, only unit + limit controls', () => {
+test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control', () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
   assert.match(html, /<section class="gaugeWrap"[\s\S]*id="brakeStopSign"/);
-  assert.match(html, /<input id="limitSlider" class="limitSlider" type="range"/);
+  assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v24'"));
+  assert.ok(sw.includes("'ix7pro-de-v25'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1076,7 +901,7 @@ test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle 
   assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
 });
 
-test('Dashboard energy flow: idle noise is not throttle; regen is inferred from deceleration without throttle', () => {
+test('Dashboard energy flow: regen = moving without drawing power (idle noise included), consume = throttle, idle = standstill', () => {
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
@@ -1086,23 +911,18 @@ test('Dashboard energy flow: idle noise is not throttle; regen is inferred from 
     controller: 0x20, country: 3, meterSupplier: 3,
   });
   const ext = (power, current) => ({ voltage: 53, current, power, trip: 1, odo: 19, motorTemp: 20 });
-  const realNow = Date.now;
-  let now = 1000;
-  Date.now = () => now;
-  try {
-    // steady 20 km/h with idle noise (0.1 A / 5.4 W, as on the real scooter): idle
-    for (let i = 0; i < 4; i++) { now += 500; dash._onTelemetry({ telemetry: tel(20), extended: ext(5.4, 0.1) }); }
-    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'idle');
-    // throttle: consume
-    now += 500; dash._onTelemetry({ telemetry: tel(20), extended: ext(600, 11) });
-    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'consume');
-    // coasting down 3 km/h/s, controller reports 0 A / 0 W: inferred regen
-    let v = 20;
-    for (let i = 0; i < 4; i++) { now += 500; v -= 1.5; dash._onTelemetry({ telemetry: tel(v), extended: ext(0, 0) }); }
-    assert.equal(map.get('energyFlow').getAttribute('data-flow'), 'regen');
-  } finally {
-    Date.now = realNow;
-  }
+  const flow = () => map.get('energyFlow').getAttribute('data-flow');
+  // rolling at 20 km/h with idle noise (0.1 A / 5.4 W, as on the real scooter): regen
+  dash._onTelemetry({ telemetry: tel(20), extended: ext(5.4, 0.1) });
+  assert.equal(flow(), 'regen');
+  dash._onTelemetry({ telemetry: tel(20), extended: ext(0, 0) });
+  assert.equal(flow(), 'regen');
+  // throttle: consume
+  dash._onTelemetry({ telemetry: tel(20), extended: ext(600, 11) });
+  assert.equal(flow(), 'consume');
+  // standstill: idle
+  dash._onTelemetry({ telemetry: tel(0), extended: ext(0, 0) });
+  assert.equal(flow(), 'idle');
 });
 
 test('Dashboard restores saved state on connect only when the toggle is on; saves user actions', async () => {
@@ -1268,22 +1088,3 @@ test('Dashboard: alarm alert fires once when a locked scooter draws power in two
   assert.ok(dash._alarmAt > 0);
 });
 
-test('Dashboard: re-sends the user speed limit when later telemetry reports another one (max 3 times)', () => {
-  const { doc } = makeMockDomFromHtml();
-  const dash = new Dashboard({ el: doc });
-  dash.init();
-  const sent = [];
-  dash._sendControl = (c) => { sent.push([c.cmd, c.payload[0]]); return Promise.resolve(); };
-  dash._wantLimit = { value: 60, sentAt: Date.now() - 10000, tries: 0 };
-  const t20 = { speedLimit: 20 };
-  for (let i = 0; i < 6; i++) { dash._enforceLimit(t20); dash._wantLimit && (dash._wantLimit.sentAt -= 10000); }
-  assert.deepEqual(sent, [[0x36, 60], [0x36, 60], [0x36, 60]]);
-  assert.equal(dash._wantLimit, null, 'gives up after 3 tries');
-  dash._wantLimit = { value: 60, sentAt: Date.now() - 10000, tries: 2 };
-  dash._enforceLimit({ speedLimit: 60 });
-  assert.equal(dash._wantLimit.tries, 0, 'a match resets the count');
-  dash._wantLimit.sentAt = Date.now();
-  sent.length = 0;
-  dash._enforceLimit(t20);
-  assert.deepEqual(sent, [], 'stale telemetry right after a send is ignored');
-});

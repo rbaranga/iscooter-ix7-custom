@@ -6,9 +6,15 @@ import { buildFrame } from './crc.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 
-const ACCEL_KMH_S = 6.0;     // km/h per second when accelerating
-const BRAKE_KMH_S = 10.0;    // km/h per second when braking
-const ROLLOFF_KMH_S = 1.0;   // natural decel when neither accel nor brake
+// Dynamics and power taken from the 2026-12-19 ride log: the real scooter peaks at about 4.4 km/h/s
+// acceleration and 4.7 km/h/s deceleration, coasts down at ~1-2.5 km/h/s, and never reports negative
+// current or power (regenerative braking just reads 0 A / 0 W).
+const ACCEL_KMH_S = 4.5;     // km/h per second at standstill, tapering towards the gear cap
+const BRAKE_KMH_S = 4.5;     // km/h per second with the brake lever
+const ROLLOFF_KMH_S = 1.0;   // coasting decel at low speed; grows with speed (see step())
+const PEAK_W = [300, 600, 900, 900];   // power while accelerating, per gear (1WD); 2WD about 1.8x
+const STEADY_W = [150, 300, 500, 580]; // power while holding the gear cap
+const TOP_KMH = 20;          // gear 3 cap
 const TICK_MS = 100;         // simulation tick interval
 
 function writeS16LE(arr, offset, value) {
@@ -48,7 +54,6 @@ export class Simulator {
     this.ebrakeLevel = 0;
     this.unit = 0;           // 0 km/h / 1 mph
     this.driveMode = 0;      // 0 1WD / 1 2WD
-    this.speedLimit = 20;
 
     // Protocol / version bytes (DE.1.00 per §5)
     this.protocol = 0x21;    // 1.01
@@ -74,7 +79,7 @@ export class Simulator {
   setAccelerating(on) {
     this.accelerating = !!on;
     if (this.accelerating) {
-      this.targetSpeed = this.speedLimit;
+      this.targetSpeed = TOP_KMH;
     } else if (this.cruise) {
       this.targetSpeed = this.speed;
     } else {
@@ -83,7 +88,7 @@ export class Simulator {
   }
 
   setBraking(on) { this.braking = !!on; }
-  setTargetSpeed(v) { this.targetSpeed = Math.max(0, Math.min(this.speedLimit, v)); }
+  setTargetSpeed(v) { this.targetSpeed = Math.max(0, Math.min(TOP_KMH, v)); }
   setLights(on) { this.lights = !!on; }
   setLocked(locked) { this.locked = !!locked; }
   setCruise(on) {
@@ -95,10 +100,6 @@ export class Simulator {
   setEbrake(level) { this.ebrakeLevel = Math.max(0, Math.min(3, level)); }
   setUnit(unit) { this.unit = unit ? 1 : 0; }
   setDriveMode(mode) { this.driveMode = mode ? 1 : 0; }
-  setSpeedLimit(v) {
-    this.speedLimit = Math.max(0, Math.min(255, v));
-    this.targetSpeed = Math.min(this.targetSpeed, this.speedLimit);
-  }
   setGear(gear) {
     this.gearbox.setGear(gear);
     this.gear = this.gearbox.gear;
@@ -113,11 +114,7 @@ export class Simulator {
   }
 
   _speedCap() {
-    if (this.gearbox.mode !== 'Closed') return this.targetSpeed;
-    const baseCap = [6, 10, 15, 20][this.gear];
-    if (baseCap == null) return this.targetSpeed;
-    const scale = this.speedLimit > 0 ? this.speedLimit / 20 : 1;
-    return Math.min(this.targetSpeed, baseCap * scale);
+    return Math.min(this.targetSpeed, [6, 10, 15, 20][this.gear] ?? TOP_KMH);
   }
 
   step(dtSeconds, now = this.now()) {
@@ -128,7 +125,8 @@ export class Simulator {
       this.speed = Math.max(0, this.speed - BRAKE_KMH_S * dt);
     } else if (this.accelerating) {
       const cap = this._speedCap();
-      this.speed = Math.min(cap, this.speed + ACCEL_KMH_S * dt);
+      if (this.speed > cap) this.speed = Math.max(cap, this.speed - (ROLLOFF_KMH_S + 0.08 * this.speed) * dt); // gear dropped
+      else this.speed = Math.min(cap, this.speed + ACCEL_KMH_S * (1 - 0.5 * this.speed / TOP_KMH) * dt);
     } else if (this.cruise && this.targetSpeed > 0) {
       if (this.speed < this.targetSpeed) {
         this.speed = Math.min(this.targetSpeed, this.speed + ACCEL_KMH_S * dt * 0.5);
@@ -136,13 +134,13 @@ export class Simulator {
         this.speed = Math.max(this.targetSpeed, this.speed - BRAKE_KMH_S * dt * 0.5);
       }
     } else {
-      const drag = ROLLOFF_KMH_S + this.ebrakeLevel * 0.5;
+      const drag = ROLLOFF_KMH_S + 0.08 * this.speed + this.ebrakeLevel * 0.5;
       this.speed = Math.max(0, this.speed - drag * dt);
     }
 
     // Gearbox shifts only in Open mode (never overwrite manual Closed gear)
     if (this.gearbox.mode === 'Open') {
-      const gb = this.gearbox.update(this.speed, this.speedLimit, now, this._currentPower() > 0);
+      const gb = this.gearbox.update(this.speed, now, this._currentPower() > 0);
       this.gear = gb.gear;
     } else {
       this.gear = this.gearbox.gear;
@@ -183,18 +181,17 @@ export class Simulator {
     if (typeof this.timer.unref === 'function') this.timer.unref();
   }
 
+  // Never negative: while braking or coasting the real controller reads 0 W.
   _currentPower() {
+    const drive = this.driveMode ? 1.8 : 1;
     if (this.accelerating && !this.braking) {
       if (this.speed <= 0) return 0;
-      return Math.round((this.speed / 20) ** 2 * (this.gear + 1) * 200 * (this.driveMode ? 2 : 1)); // max 800 W 1WD, 1600 W 2WD
+      const cap = this._speedCap();
+      const atCap = this.speed >= cap - 0.05;
+      return Math.round((atCap ? STEADY_W[this.gear] : PEAK_W[this.gear]) * drive);
     }
     if (!this.braking && this.cruise && this.speed > 0 && this.speed >= this.targetSpeed - 0.05) {
       return Math.round((this.speed / 20) ** 2 * 120);
-    }
-    if (this.speed > 0.3) {
-      const factor = [1.0, 0.6, 1.2, 1.8][this.ebrakeLevel] ?? 1.0;
-      const base = (this.speed / 20) * 300 * (this.braking ? 1.5 : 1);
-      return -Math.round(base * factor);
     }
     return 0;
   }
@@ -211,7 +208,7 @@ export class Simulator {
       speedRaw & 0xff,            // [9] speed lo
       0x00,                       // [10] avgSpeed lo
       0x00,                       // [11] remCharge lo
-      this.speedLimit & 0xff,     // [12] currentSpeedLimit
+      TOP_KMH,                    // [12] currentSpeedLimit (fixed 20 km/h)
       (speedRaw >>> 8) & 0x03,    // [13] speed hi bits 0..1
       0x00,                       // [14] bmsData
       (this.gear & 0x07) | ((this.unit & 0x01) << 3) | ((this.driveMode & 0x01) << 4) | ((this.ebrakeLevel & 0x07) << 5), // [15]

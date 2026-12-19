@@ -22,7 +22,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 |---|---|---|
 | Speed, gear, battery display | Yes (simulated) | Yes (live telemetry) |
 | Lights, lock, cruise, e-brake | Yes (simulated) | Yes (BLE write) |
-| Riding mode / 2WD / unit / speed limit | Yes (simulated) | Yes (BLE write) |
+| Riding mode / 2WD / unit | Yes (simulated) | Yes (BLE write) |
 | Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock) |
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
@@ -33,8 +33,8 @@ This build targets the German market (DE.1.00, country byte `0x03`).
 
 **DE ABE `P668*00`**: The 20 km/h speed cap applies. Exceeding 20 km/h voids
 road approval (ABE) and may make the scooter illegal on public roads.
-The speed-limit opcode (`0x36`) is blocked while moving and bounded by the
-`0x62` min/max. Always respect local regulations.
+The app has no speed-limit setting: a test with the limit set to 60 km/h still stopped at 20 km/h
+(the controller caps the gears at 6/10/15/20 km/h). Always respect local regulations.
 
 Opcode `0x39` (zero-start) is never sent by this firmware — DE.1.00 blocks it.
 
