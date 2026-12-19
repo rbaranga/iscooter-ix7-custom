@@ -306,6 +306,7 @@ export class Dashboard {
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
         const gb = this.gearbox.update(telemetry.speed, reportedMax, undefined, throttle);
+        if (telemetry.speedMode === gb.gear) this._resyncCount = 0;
         if (gb.gear !== prevGear) {
           debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
@@ -313,10 +314,19 @@ export class Dashboard {
           this._lastGearSent = Date.now();
           this._sendControl(controls.setRidingMode(gb.gear));
         } else if (this.gearbox.wakeLock && telemetry.speedMode !== gb.gear && Date.now() - (this._lastGearSent || 0) > 2500) {
-          // a gear write was lost (confirmation timeouts in the log): the scooter is in another gear
-          debugLog.log('gear', `resync: scooter mode ${telemetry.speedMode}, gearbox ${gb.gear}`);
-          this._lastGearSent = Date.now();
-          this._sendControl(controls.setRidingMode(gb.gear));
+          // The scooter reports another gear than the one we sent (a write was lost, or the controller
+          // changed gear itself: ride log 2026-12-19 shows 0 <-> 1 about every 4 s at 6 km/h). Resend at
+          // most twice; after that accept the scooter's gear instead of fighting it.
+          this._resyncCount = (this._resyncCount || 0) + 1;
+          if (this._resyncCount <= 2) {
+            debugLog.log('gear', `resync ${this._resyncCount}/2: scooter mode ${telemetry.speedMode}, gearbox ${gb.gear}`);
+            this._lastGearSent = Date.now();
+            this._sendControl(controls.setRidingMode(gb.gear));
+          } else {
+            debugLog.log('gear', `resync gave up: adopting scooter mode ${telemetry.speedMode} (gearbox was ${gb.gear})`);
+            this.gearbox.adopt(telemetry.speedMode);
+            this._resyncCount = 0;
+          }
         }
       }
     }

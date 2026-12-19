@@ -198,3 +198,11 @@ test('Open: a speed limit above 20 km/h does not move the upshift points (log 20
   for (let i = 0; i < 30; i++) { now += 100; gear = g.update(5.6, 60, now, true).gear; }
   assert.equal(gear, 1, 'upshifts at 5 km/h, not at 15');
 });
+
+test('adopt() takes the scooter gear and restarts the shift dwell', () => {
+  const g = new Gearbox();
+  g.setConnectionState(true); g.setWakeLock(true);
+  g.adopt(2, 1000);
+  assert.equal(g.gear, 2);
+  assert.equal(g.lastShift, 1000);
+});

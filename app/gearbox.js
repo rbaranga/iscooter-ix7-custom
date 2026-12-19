@@ -49,6 +49,12 @@ export class Gearbox {
   setOpen() { this.mode = 'Open'; }
   setConnectionState(connected) { this.connected = !!connected; }
   setWakeLock(on) { this.wakeLock = !!on; }
+  // Take over the gear the scooter reports (used when it keeps disagreeing with the one we sent).
+  adopt(gear, now = this._now()) {
+    this.gear = Math.max(0, Math.min(3, Math.trunc(gear)));
+    this.lastShift = now;
+    this.lastDir = 0;
+  }
   setGear(gear) {
     this.mode = 'Closed';
     this.gear = Math.max(0, Math.min(3, Math.trunc(gear)));
