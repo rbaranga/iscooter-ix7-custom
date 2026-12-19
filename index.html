@@ -423,6 +423,24 @@
         </section>
 
         <section class="card">
+          <h2 class="secTitle">Ride (phone sensors)</h2>
+          <p class="infoText">GPS and accelerometer of this phone. Needs location permission; data stays on the device.</p>
+          <div class="controlRow">
+            <button id="rideToggleBtn" class="btn" type="button" aria-pressed="false">Record ride: off</button>
+            <button id="rideResetBtn" class="btn" type="button">Reset</button>
+          </div>
+          <div class="row grid2">
+            <div class="tile"><span class="lbl">Distance</span><span class="val" id="rideDist">—</span></div>
+            <div class="tile"><span class="lbl">Time</span><span class="val" id="rideTime">—</span></div>
+            <div class="tile"><span class="lbl">Max speed</span><span class="val" id="rideMax">—</span></div>
+            <div class="tile"><span class="lbl">Climb / descent</span><span class="val" id="rideClimb">—</span></div>
+            <div class="tile"><span class="lbl">Max accel / brake</span><span class="val" id="rideAccel">—</span></div>
+            <div class="tile"><span class="lbl">Smoothness</span><span class="val" id="rideSmooth">—</span></div>
+            <div class="tile"><span class="lbl">Kicks (at shifts)</span><span class="val" id="rideKicks">—</span></div>
+          </div>
+        </section>
+
+        <section class="card">
           <h2 class="secTitle">Restore State</h2>
           <p class="infoText">When on, the app restores light, 1WD/2WD, cruise, regen brake level and A/M mode as you left them, each time it connects.</p>
           <div class="controlRow">

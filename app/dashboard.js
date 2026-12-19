@@ -3,6 +3,7 @@
 // mode) or Simulator (demo mode). All BLE opcodes per controls.js / spec R6/R12.
 
 import { APP_VERSION } from './version.js';
+import { RideStats, RideRecorder } from './ride.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { Telemetry } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -108,6 +109,7 @@ export class Dashboard {
     this._wireControls();
     this._wireDebug();
     if (this._refs.appVersion) this._refs.appVersion.textContent = APP_VERSION;
+    this._wireRide();
     this._wireFit();
     this._wireViewport();
     this._wireHistory();
@@ -286,6 +288,7 @@ export class Dashboard {
     }
     if (!this._spdPrev || tNow - this._spdPrev.t >= 50) this._spdPrev = { v: telemetry.speed, t: tNow };
 
+    if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
     this.locked = telemetry.locked;
     if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
     if (!this._holds('ebrake', telemetry.ebrake)) this.ebrakeLevel = telemetry.ebrake;
@@ -307,6 +310,7 @@ export class Dashboard {
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
         const gb = this.gearbox.update(telemetry.speed, reportedMax, undefined, throttle);
         if (telemetry.speedMode === gb.gear) this._resyncCount = 0;
+        if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
           debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
@@ -706,7 +710,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1006,6 +1010,58 @@ export class Dashboard {
       r.brakeBtn.addEventListener('pointerup', this._onBrake);
       r.brakeBtn.addEventListener('pointerleave', this._onBrake);
     }
+  }
+
+  // Ride recorder card (Settings). Off by default; the choice is remembered.
+  _wireRide() {
+    const r = this._refs;
+    let kicksLogged = 0;
+    this.ride = new RideRecorder(new RideStats(), {
+      onUpdate: () => {
+        const now = Date.now();
+        if (now - (this._rideDrawn || 0) < 1000) return;
+        this._rideDrawn = now;
+        this._renderRide();
+        const sk = this.ride.stats.shiftKicks;
+        while (kicksLogged < sk.length) {
+          const k = sk[kicksLogged++];
+          debugLog.log('ride', 'shift kick', { shift: `${k.from}->${k.to}`, drive: k.drive, peakJerk: Number(k.peak.toFixed(1)) });
+        }
+      },
+    });
+    const sync = () => {
+      if (!r.rideToggleBtn) return;
+      r.rideToggleBtn.textContent = `Record ride: ${this.ride.active ? 'ON' : 'off'}`;
+      r.rideToggleBtn.setAttribute?.('aria-pressed', String(this.ride.active));
+      r.rideToggleBtn.classList?.toggle('active', this.ride.active);
+    };
+    const setOn = (on) => {
+      if (on) this.ride.start(); else this.ride.stop();
+      try { localStorage.setItem('ix7.ride', on ? '1' : '0'); } catch { /* ignore */ }
+      sync();
+    };
+    if (r.rideToggleBtn) r.rideToggleBtn.addEventListener('click', () => setOn(!this.ride.active));
+    if (r.rideResetBtn) r.rideResetBtn.addEventListener('click', () => { this.ride.stats.reset(); kicksLogged = 0; this._renderRide(); });
+    let saved = false;
+    try { saved = typeof localStorage !== 'undefined' && localStorage.getItem('ix7.ride') === '1'; } catch { /* ignore */ }
+    if (saved && typeof window !== 'undefined') setOn(true);
+    sync();
+    this._renderRide();
+  }
+
+  _renderRide() {
+    const r = this._refs;
+    const s = this.ride.stats.summary();
+    const { f, speedLabel, distLabel } = this._unitInfo();
+    const mmss = (ms) => { const m = Math.floor(ms / 60000); const sec = Math.floor((ms % 60000) / 1000); return `${m}:${String(sec).padStart(2, '0')}`; };
+    const has = this.ride.stats.startedAt !== null || s.maxSpeedKmh > 0;
+    if (r.rideDist) r.rideDist.textContent = has ? `${(s.distanceKm * (distLabel === 'mi' ? 0.621371 : 1)).toFixed(2)} ${distLabel}` : '—';
+    if (r.rideTime) r.rideTime.textContent = has ? `${mmss(s.movingMs)} moving` : '—';
+    if (r.rideMax) r.rideMax.textContent = has ? `${(s.maxSpeedKmh * f).toFixed(1)} ${speedLabel}` : '—';
+    if (r.rideClimb) r.rideClimb.textContent = has ? `+${s.climbM} / −${s.descentM} m` : '—';
+    if (r.rideAccel) r.rideAccel.textContent = has ? `${s.maxAccel} / ${s.maxDecel} m/s²` : '—';
+    if (r.rideSmooth) r.rideSmooth.textContent = s.smoothness === null ? '—' : `${s.smoothness} / 100`;
+    if (r.rideKicks) r.rideKicks.textContent = has ? `${s.kicks} (${s.shiftKicks} shifts)` : '—';
   }
 
   _closeSettings() {

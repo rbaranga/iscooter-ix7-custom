@@ -1192,3 +1192,20 @@ test('Dashboard: tapping the drive mode that is already active sends nothing', a
   await map.get('drive2wdBtn').dispatch('click');
   assert.deepEqual(sent, [0x3b]);
 });
+
+test('Dashboard: ride recorder toggle in Settings, stats render from scooter speed', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  assert.match(map.get('rideToggleBtn').textContent, /off/);
+  await map.get('rideToggleBtn').dispatch('click');
+  assert.match(map.get('rideToggleBtn').textContent, /ON/);
+  dash.ride.stats.addSpeed(0, 1000);
+  dash.ride.stats.addSpeed(7.2, 2000);
+  dash._renderRide();
+  assert.match(map.get('rideMax').textContent, /7\.2 km\/h/);
+  await map.get('rideToggleBtn').dispatch('click');
+  assert.match(map.get('rideToggleBtn').textContent, /off/);
+  await map.get('rideResetBtn').dispatch('click');
+  assert.equal(map.get('rideMax').textContent, '—');
+});
