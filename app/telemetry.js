@@ -7,6 +7,11 @@ function s16LE(b, offset) {
   return v & 0x8000 ? v - 0x10000 : v;
 }
 
+// Fault byte (frame[7]). The protocol map lists codes but no meanings, so show the number only.
+export function faultText(code) {
+  return code ? `Fault code ${code}` : null;
+}
+
 export class Telemetry {
   static parse(frame) {
     const b = new Uint8Array(frame);

@@ -7,7 +7,7 @@ import { RideStats, RideRecorder } from './ride.js';
 import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
-import { Telemetry } from './telemetry.js';
+import { Telemetry, faultText } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
@@ -88,6 +88,7 @@ export class Dashboard {
 
     // Bound handlers
     this._onTelemetry = this._onTelemetry.bind(this);
+    this._faultShown = 0;
     this._onAccel = this._onAccel.bind(this);
     this._onBrake = this._onBrake.bind(this);
     this._onFrame = this._onFrame.bind(this);
@@ -121,6 +122,7 @@ export class Dashboard {
         this.gearbox.setConnectionState(isConn);
         this.gearbox.setWakeLock(wakeLock.active);
         debugLog.log('ui', `connection change connected=${isConn} reason=${reason}`);
+        if (!isConn) this._showFault(0); // no telemetry without a link: do not keep a stale fault
         if (isConn && !this.demoMode) {
           this._startBleTelemetry();
         } else if (!isConn && !this.demoMode) {
@@ -285,10 +287,25 @@ export class Dashboard {
     }
   }
 
+  // Fault banner: shows the scooter's fault byte; logs only when it changes. Separate from alertBanner.
+  _showFault(code) {
+    const c = code || 0;
+    if (c === this._faultShown) return;
+    this._faultShown = c;
+    const r = this._refs;
+    const text = faultText(c);
+    if (r.faultBanner) {
+      r.faultBanner.textContent = text || '';
+      r.faultBanner.hidden = !text;
+    }
+    debugLog.log('fault', text ? `${text} shown` : 'fault cleared', { code: c });
+  }
+
   _onTelemetry({ telemetry, extended }) {
     if (!telemetry) return;
     this._lastTelemetry = telemetry;
     if (extended) this._lastExtended = extended;
+    this._showFault(telemetry.fault);
     if (this._restorePending && !this.demoMode) this._restoreState(telemetry);
 
     // Smoothed deceleration of the real speed (km/h per s), used to infer regen: the scooter
@@ -804,7 +821,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);

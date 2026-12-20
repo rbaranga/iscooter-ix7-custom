@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Telemetry } from '../app/telemetry.js';
+import { Telemetry, faultText } from '../app/telemetry.js';
 import { buildFrame } from '../app/crc.js';
+
+test('faultText: 0 means no fault; any other code shows the number only', () => {
+  assert.equal(faultText(0), null);
+  assert.equal(faultText(undefined), null);
+  assert.equal(faultText(12), 'Fault code 12');
+});
 
 function hexToBytes(hex) {
   return Uint8Array.from(hex.match(/../g).map((h) => parseInt(h, 16)));

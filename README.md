@@ -27,6 +27,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
 | Range on main screen, odometer in Settings | Yes (simulated) | Yes (live telemetry) |
+| Fault code warning (number only, no meaning) | No (simulator sends no fault) | Yes (live telemetry) |
 
 ## Safety (DE ABE)
 

@@ -1351,6 +1351,10 @@ footer.bar {
   justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
   background: #c62828; color: #fff; font-weight: 700; }
 .alertBanner[hidden] { display: none; }
+/* scooter fault code: below the alarm banner, no button; clears when the scooter reports 0 */
+.faultBanner { position: fixed; left: 0; right: 0; top: 0; z-index: 99; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
+  background: #ef6c00; color: #fff; font-weight: 700; text-align: center; }
+.faultBanner[hidden] { display: none; }
 .alertBanner .btn { background: #fff; color: #c62828; }
 
 .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); transform: translateX(-50%);

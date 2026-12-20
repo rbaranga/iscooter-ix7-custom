@@ -8,6 +8,7 @@ import { Simulator } from '../app/simulator.js';
 import { Ble } from '../app/ble.js';
 import { buildFrame, parseFrame } from '../app/crc.js';
 import { wakeLock } from '../app/wake-lock.js';
+import { debugLog } from '../app/debuglog.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(here, '..');
@@ -1213,4 +1214,55 @@ test('Dashboard raw motion button records, then downloads on the second tap', as
   assert.equal(dash.ride.stats.raw, null);
   assert.equal(btn.textContent, 'Record raw motion: off');
   dash.ride.stop();
+});
+
+test('Dashboard: fault banner shows the fault byte, logs only on change, and ignores the alarm Stop button', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const tel = (fault) => ({
+    lights: 0, brake: false, locked: false, battery: 90, speed: 0, speedLimit: 20, speedMode: 0, unit: 0,
+    twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20,
+    controller: 0x20, country: 3, meterSupplier: 3, fault,
+  });
+  map.get('faultBanner').hidden = true; // mock ignores the hidden attribute in index.html
+  const faultLogs = [];
+  const origLog = debugLog.log;
+  debugLog.log = (cat, msg, data) => { if (cat === 'fault') faultLogs.push(msg); };
+  try {
+    assert.equal(map.get('faultBanner').hidden, true);
+    dash._onTelemetry({ telemetry: tel(12) });
+    dash._onTelemetry({ telemetry: tel(12) });
+    dash._onTelemetry({ telemetry: tel(12) });
+    assert.equal(map.get('faultBanner').hidden, false);
+    assert.equal(map.get('faultBanner').textContent, 'Fault code 12');
+    assert.equal(faultLogs.length, 1);
+
+    // the alarm Stop button must not clear the fault banner
+    await map.get('alertStopBtn').dispatch('click');
+    assert.equal(map.get('faultBanner').hidden, false);
+
+    dash._onTelemetry({ telemetry: tel(0) });
+    assert.equal(map.get('faultBanner').hidden, true);
+    assert.equal(faultLogs.length, 2);
+
+    // a connection loss clears a stale fault
+    dash._onTelemetry({ telemetry: tel(14) });
+    assert.equal(map.get('faultBanner').hidden, false);
+    dash._showFault(0);
+    assert.equal(map.get('faultBanner').hidden, true);
+  } finally {
+    debugLog.log = origLog;
+  }
+});
+
+test('Dashboard: telemetry without a fault field keeps the fault banner hidden', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  map.get('faultBanner').hidden = true; // mock ignores the hidden attribute in index.html
+  dash._onTelemetry({ telemetry: { lights: 0, speed: 0, battery: 90, speedLimit: 20, speedMode: 0, unit: 0,
+    twoWheelDrive: false, ebrake: 0, zeroStart: true, cruise: false, protocol: 0x21, meter: 0x20,
+    controller: 0x20, country: 3, meterSupplier: 3 } });
+  assert.equal(map.get('faultBanner').hidden, true);
 });
