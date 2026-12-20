@@ -9,6 +9,8 @@ import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { saveLastSeen, loadLastSeen, lastSeenFromFix, mapLink, LAST_SEEN_MAX_AGE_MS, LAST_SEEN_POOR_ACC_M } from './prefs.js';
+import { autoLightEnabled, setAutoLightEnabled, loadAutoLightDay, saveAutoLightDay } from './prefs.js';
+import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
@@ -279,6 +281,61 @@ export class Dashboard {
     for (const c of cmds) this._sendControl(c);
   }
 
+  // Auto headlight after sunset (F10, opt-in). Once per dark period (see darkPeriodKey): if the light is off, send
+  // "on" (never "off"). The period is marked decided only when the command was sent, or when the light was already on.
+  // Not while restoring the saved state, and not in demo mode (no GPS needed there: the check returns early).
+  _autoLightCheck(telemetry) {
+    if (!autoLightEnabled() || this.demoMode || !this.connected || this._restorePending || this._autoLightBusy) return;
+    const now = Date.now();
+    if (now < (this._autoLightRetryAt || 0)) return;
+    const pos = this._autoLightPosition(now);
+    if (!pos || !isDark(now, pos.lat, pos.lon)) return;
+    const key = darkPeriodKey(now, pos.lat, pos.lon);
+    if (loadAutoLightDay() === key) return;
+    if (telemetry.lights & 0x18) { saveAutoLightDay(key); return; } // already on: nothing to send, and no later override
+    this._autoLightBusy = true;
+    this._hold('light', true);
+    this.headlightOn = true;
+    this._updateTopButtons();
+    this._sendControl(controls.light(true)).then((ok) => {
+      this._autoLightBusy = false;
+      if (ok) {
+        saveAutoLightDay(key);
+        debugLog.log('autoLight', 'light on sent at sunset', { key });
+      } else {
+        this._autoLightRetryAt = Date.now() + 30000; // do not resend every frame on a failing link
+        debugLog.log('autoLight', 'light on not sent; retry in 30 s', { key });
+      }
+    });
+  }
+
+  // Position for the sun times: the ride's latest fix if recent, else one phone position per local day.
+  // Kept in memory only. Returns null while a position is pending.
+  _autoLightPosition(now) {
+    const day = localDateKey(now);
+    if (this._autoPos && this._autoPos.day === day) return this._autoPos;
+    const fix = this.ride && this.ride.lastFix;
+    if (fix && now - fix.t <= 3600000) { this._autoPos = { lat: fix.lat, lon: fix.lon, day }; return this._autoPos; }
+    if (this._autoPosAsked === day || typeof navigator === 'undefined' || !navigator.geolocation) return null;
+    this._autoPosAsked = day;
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        this._autoPos = { lat: p.coords.latitude, lon: p.coords.longitude, day: localDateKey(Date.now()) };
+        debugLog.log('autoLight', 'position for sun times saved in memory');
+      },
+      () => debugLog.log('autoLight', 'no position: auto light skipped for this day'),
+      { enableHighAccuracy: false, maximumAge: 3600000, timeout: 10000 },
+    );
+    return null;
+  }
+
+  // A manual light press decides the current dark period (or the coming one), so automation does not override it.
+  _markManualLight() {
+    const now = Date.now();
+    const pos = this._autoPos;
+    saveAutoLightDay(pos ? darkPeriodKey(now, pos.lat, pos.lon) : localDateKey(now));
+  }
+
   // Debug aid for finding the scooter's alarm flag: log every change of the bytes of the 0x20 frame that
   // are not speed/battery/limit (those change all the time). Park the scooter, trigger the alarm, read the log.
   _watchFrameBytes() {
@@ -393,6 +450,7 @@ export class Dashboard {
     if (unitSwitched && telemetry.cruisingStatus && this.cruiseOn) this._endCruise();
 
     if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
+    if (!this.demoMode) this._autoLightCheck(telemetry);
 
     // Open-mode Gearbox in active BLE connection (requires BLE + Wake Lock)
     if (!this.demoMode && this.ble && this.ble.connected) {
@@ -881,7 +939,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightChk',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1082,6 +1140,7 @@ export class Dashboard {
         this._hold('light', this.headlightOn);
         this._updateTopButtons();
         this._savePref({ light: this.headlightOn });
+        if (!this.demoMode) this._markManualLight();
         this._sendControl(controls.light(this.headlightOn));
       });
     }
@@ -1513,6 +1572,14 @@ export class Dashboard {
     if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
     if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
     if (r.debugClearBtn) r.debugClearBtn.addEventListener('click', () => debugLog.clear());
+    if (r.autoLightChk) {
+      r.autoLightChk.checked = autoLightEnabled();
+      r.autoLightChk.addEventListener('change', () => {
+        setAutoLightEnabled(!!r.autoLightChk.checked);
+        debugLog.log('ui', `auto light after sunset ${r.autoLightChk.checked ? 'on' : 'off'}`);
+      });
+    }
+
     if (r.restoreStateBtn) {
       const syncRestore = () => {
         const on = restoreEnabled();
@@ -1623,14 +1690,16 @@ export class Dashboard {
     }
     if (!this.ble || !this.ble.connected) {
       this._setStatus('Not connected — switch to Demo mode', 'warn');
-      return;
+      return false;
     }
     try {
       await this.ble.write(ctl.cmd, ctl.type, ctl.payload);
+      return true;
     } catch (err) {
       debugLog.log('ui', `write failed cmd=0x${ctl.cmd.toString(16)}`, err.message);
-      if (err.message === 'confirmation timeout') return; // frequent on a busy link; gear writes are re-sent by the resync above
+      if (err.message === 'confirmation timeout') return false; // frequent on a busy link; gear writes are re-sent by the resync above
       this._setStatus('Write failed: ' + err.message, 'error');
+      return false;
     }
   }
 }

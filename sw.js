@@ -1,7 +1,7 @@
 // Service Worker for iX7 Pro DE PWA (R1, R2).
 // Offline-first cache. All URLs relative (./) for GitHub Pages subpath hosting.
 
-const CACHE_NAME = 'ix7pro-de-v32';
+const CACHE_NAME = 'ix7pro-de-v33';
 const ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ const ASSETS = [
   './app/prefs.js',
   './app/ride.js',
   './app/rides.js',
+  './app/sun.js',
   './app/alerts.js',
   './app/range.js',
   './app/wake-lock.js',

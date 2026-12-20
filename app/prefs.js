@@ -84,3 +84,22 @@ export function mapLink(lat, lon) {
   const lo = lon.toFixed(5);
   return `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=17/${la}/${lo}`;
 }
+
+// Auto headlight after sunset (F10). Opt-in (default off). Only the day key of the last decision is stored here;
+// the saved light choice (ix7.prefs.light) is never written by automation.
+const AUTO_LIGHT_KEY = 'ix7.autoLight';
+const AUTO_LIGHT_DAY_KEY = 'ix7.autoLightDay';
+export function autoLightEnabled(s = store()) {
+  try { return !!s && s.getItem(AUTO_LIGHT_KEY) === '1'; } catch { return false; }
+}
+export function setAutoLightEnabled(on, s = store()) {
+  if (!s) return;
+  try { s.setItem(AUTO_LIGHT_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+}
+export function loadAutoLightDay(s = store()) {
+  try { return s ? s.getItem(AUTO_LIGHT_DAY_KEY) : null; } catch { return null; }
+}
+export function saveAutoLightDay(day, s = store()) {
+  if (!s) return false;
+  try { s.setItem(AUTO_LIGHT_DAY_KEY, day); return true; } catch { return false; }
+}

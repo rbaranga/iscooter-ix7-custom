@@ -891,7 +891,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v32'"));
+  assert.ok(sw.includes("'ix7pro-de-v33'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1325,5 +1325,104 @@ test('Dashboard Find my scooter: saves on link loss, not on Disconnect, demo, or
     globalThis.localStorage = prevLs;
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
     else delete globalThis.navigator;
+  }
+});
+
+// Auto headlight after sunset (F10): once per dark period, sent before marked, never overrides a manual press.
+test('Dashboard auto light: once per dark period, mark only when sent, manual press and restore win', async () => {
+  const { localDateKey, darkPeriodKey } = await import('../app/sun.js');
+  const store = new Map();
+  const prevLs = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const realNow = Date.now;
+  let now = Date.UTC(2025, 5, 21, 21, 0); // Berlin 23:00 CEST: after sunset (19:33Z)
+  Date.now = () => now;
+  try {
+    const { doc } = makeMockDomFromHtml();
+    const writes = [];
+    let failNext = false;
+    const ble = {
+      connected: true, connecting: false, intentionalDisconnect: false,
+      write: async (cmd) => { if (failNext) { failNext = false; throw new Error('boom'); } writes.push(cmd); },
+      onConnectionChange: () => () => {}, onFrame: () => () => {},
+    };
+    const dash = new Dashboard({ ble, el: doc });
+    dash.init();
+    dash.connected = true;
+    dash._restorePending = false;
+    const pos = { lat: 52.52, lon: 13.405, day: localDateKey(now) };
+    dash._autoPos = pos;
+    store.set('ix7.autoLight', '1');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const key = darkPeriodKey(now, pos.lat, pos.lon);
+    const reset = () => { writes.length = 0; store.delete('ix7.autoLightDay'); dash._autoLightRetryAt = 0; };
+    const LIGHT = 0x33;
+
+    // 1. Dark, light off: one "on" is sent and the period is marked.
+    reset();
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.deepEqual(writes, [LIGHT]);
+    assert.equal(store.get('ix7.autoLightDay'), key);
+    // 2. Same period: no second send.
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 1);
+    // 3. Early morning before sunrise of the same night: still the same key, no send.
+    const morning = Date.UTC(2025, 5, 22, 2, 0); // 04:00 CEST, before 04:43 sunrise
+    now = morning;
+    dash._autoPos = { ...pos, day: localDateKey(now) };
+    assert.equal(darkPeriodKey(now, pos.lat, pos.lon), key);
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 1, 'no second send in the early morning of the same night');
+    // 4. A manual light press decides the period: no automatic send after it.
+    now = Date.UTC(2025, 5, 21, 21, 0);
+    dash._autoPos = pos;
+    reset();
+    dash._markManualLight();
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 0, 'manual press wins');
+    // 5. Light already on: nothing is sent, the period is marked.
+    reset();
+    dash._autoLightCheck({ lights: 0x18 });
+    await settle();
+    assert.equal(writes.length, 0);
+    assert.equal(store.get('ix7.autoLightDay'), key);
+    // 6. Failed write: not marked, retry only after 30 s.
+    reset();
+    failNext = true;
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(store.has('ix7.autoLightDay'), false, 'not marked when not sent');
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 0, 'no resend within 30 s');
+    now += 31000;
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.deepEqual(writes, [LIGHT], 'retry after 30 s');
+    // 7. Setting off, demo mode, restore pending: no send.
+    store.set('ix7.autoLight', '0');
+    reset();
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 0, 'setting off');
+    store.set('ix7.autoLight', '1');
+    dash.demoMode = true;
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 0, 'demo mode');
+    dash.demoMode = false;
+    dash._restorePending = true;
+    dash._autoLightCheck({ lights: 0 });
+    await settle();
+    assert.equal(writes.length, 0, 'restore pending');
+    // The saved manual light preference is never written by automation.
+    assert.equal(store.get('ix7.prefs'), undefined);
+  } finally {
+    Date.now = realNow;
+    globalThis.localStorage = prevLs;
   }
 });
