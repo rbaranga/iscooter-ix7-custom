@@ -4,6 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
+import { loadRides, saveRides, addRide, deleteRide, makeEntry, saveCurrent, clearCurrent, promoteSnapshot } from './rides.js';
 import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
@@ -49,6 +50,11 @@ function tempColor(pct) {
   return `rgb(${a.map((v, n) => Math.round(v + (b[n] - v) * t)).join(',')})`;
 }
 const KMH_TO_MPH = 0.621371;
+
+// localStorage can be missing or throw (sandboxed frames); the ride history treats null as "cannot save".
+function storeOrNull() {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+}
 const GATE_H = 152;           // natural height of the H-gate in px (see .hGate)
 const ACC_FULL_KMH_S = 5;      // acceleration indicator: full scale
 const TOP_KMH = 20;            // gear 3 cap; the controller never goes faster (tested with a limit of 60)
@@ -411,6 +417,7 @@ export class Dashboard {
     if (now - (this._sampleSaved || 0) > 30000) {
       this._sampleSaved = now;
       try { localStorage.setItem('ix7.ride.samples', JSON.stringify(st.samples)); } catch { /* quota */ }
+      this._saveRideSnapshot(now);
       const sm = st.summary();
       debugLog.log('ride', 'jerk', { fwd: sm.fwdRms, vert: sm.vertRms, steadyFwd: sm.steadyFwdRms, smooth: sm.smoothness });
     }
@@ -440,7 +447,11 @@ export class Dashboard {
       this.cons = makeConsumption(saved || undefined);
     }
     const now = Date.now();
-    if (this._consAt) this.cons.add(ext.power, t.speed, (now - this._consAt) / 1000);
+    if (this._consAt) {
+      const dt = (now - this._consAt) / 1000;
+      this.cons.add(ext.power, t.speed, dt);
+      if (this.ride && this.ride.active && this._rideCons) this._rideCons.add(ext.power, t.speed, dt);
+    }
     this._consAt = now;
     if (now - (this._consSaved || 0) > 15000) {
       this._consSaved = now;
@@ -821,7 +832,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1137,7 +1148,7 @@ export class Dashboard {
       r.rideToggleBtn.classList?.toggle('active', this.ride.active);
     };
     const setOn = (on) => {
-      if (on) this.ride.start(); else this.ride.stop();
+      if (on) { this._rideCons ||= makeConsumption(); this.ride.start(); } else { this.ride.stop(); this._finishRide(); }
       try { localStorage.setItem('ix7.ride', on ? '1' : '0'); } catch { /* ignore */ }
       sync();
     };
@@ -1165,16 +1176,98 @@ export class Dashboard {
     });
     syncRaw();
     if (r.rideResetBtn) r.rideResetBtn.addEventListener('click', () => {
-      this.ride.stats.reset(); kicksLogged = 0; this._renderRide();
+      // Reset discards the ride in progress: it is not added to the history.
+      this.ride.stats.reset(); kicksLogged = 0; this._rideCons = this.ride.active ? makeConsumption() : null; this._renderRide();
       try { localStorage.removeItem('ix7.ride.samples'); } catch { /* ignore */ }
+      clearCurrent(storeOrNull());
     });
     if (r.rideCsvBtn) r.rideCsvBtn.addEventListener('click', () => this._downloadRideCsv());
+    // Ride history (Settings): delete one ride, or all of them after a confirm.
+    if (r.rideHistory) r.rideHistory.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-id]') : null;
+      if (!btn) return;
+      this._rides = deleteRide(this._rides, btn.dataset.id);
+      this._persistRides('Ride deleted, but storage could not be updated');
+      this._renderRides();
+    });
+    if (r.rideHistoryDelAllBtn) r.rideHistoryDelAllBtn.addEventListener('click', () => {
+      if (!this._rides.length) return;
+      if (typeof confirm === 'function' && !confirm('Delete all saved rides on this device?')) return;
+      this._rides = [];
+      this._persistRides('Rides deleted, but storage could not be updated');
+      this._renderRides();
+    });
+    // A snapshot left by a reload or a closed app during a ride becomes an interrupted ride. Runs before the
+    // "recording was on" restore below, so the resumed recording starts a new ride.
+    this._rides = loadRides(storeOrNull());
+    const promo = promoteSnapshot(this._rides, storeOrNull());
+    this._rides = promo.list;
+    if (promo.promoted) this._persistRides('Interrupted ride not saved: storage full');
     try { const old = JSON.parse(localStorage.getItem('ix7.ride.samples') || '[]'); if (Array.isArray(old)) this.ride.stats.samples = old; } catch { /* none */ }
     let saved = false;
     try { saved = typeof localStorage !== 'undefined' && localStorage.getItem('ix7.ride') === '1'; } catch { /* ignore */ }
     if (saved && typeof window !== 'undefined') setOn(true);
     sync();
     this._renderRide();
+    this._renderRides();
+  }
+
+  _rideWhKm() {
+    return this._rideCons ? this._rideCons.whKm() : null;
+  }
+
+  // Record ride switched off: a ride with distance is added to the history. Zero distance is not saved.
+  _finishRide(now = Date.now()) {
+    const st = this.ride.stats;
+    clearCurrent(storeOrNull());
+    if (!(st.distanceM > 0)) return;
+    const entry = makeEntry({ startedAt: st.startedAt ?? now, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm() });
+    this._rides = addRide(this._rides, entry);
+    this._persistRides('Ride not saved: storage full');
+    this._renderRides();
+  }
+
+  // Written with the 30 s sample save, so a reload mid-ride keeps the ride so far.
+  _saveRideSnapshot(now) {
+    const st = this.ride.stats;
+    if (!(st.distanceM > 0) || st.startedAt === null) return;
+    if (!saveCurrent(storeOrNull(), { startedAt: st.startedAt, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm() })) {
+      debugLog.log('ride', 'snapshot not saved (storage full or unavailable)');
+    }
+  }
+
+  _persistRides(failMsg) {
+    if (saveRides(storeOrNull(), this._rides)) return true;
+    this._toast(failMsg);
+    debugLog.log('ride', 'history not saved', { rides: this._rides.length });
+    return false;
+  }
+
+  _renderRides() {
+    const r = this._refs;
+    if (!r.rideHistory || typeof document === 'undefined') return;
+    const { f, speedLabel, distLabel } = this._unitInfo();
+    const km = distLabel === 'mi' ? KMH_TO_MPH : 1;
+    const fmtDur = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+    r.rideHistory.textContent = '';
+    const rows = [...this._rides].reverse();   // newest first
+    for (const e of rows) {
+      const when = new Date(e.startedAt).toLocaleString();
+      const row = document.createElement('div');
+      row.className = 'rideRow';
+      const info = document.createElement('span');
+      info.textContent = `${when} · ${(e.distanceKm * km).toFixed(2)} ${distLabel} · ${fmtDur(e.durationMs)} · max ${(e.maxSpeedKmh * f).toFixed(1)} ${speedLabel} · +${e.climbM} m · ${e.whKm === null ? '—' : `${e.whKm} Wh/km`}${e.interrupted ? ' · interrupted' : ''}`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn';
+      del.dataset.id = e.id;
+      del.textContent = 'Delete';
+      del.setAttribute('aria-label', `Delete ride from ${when}`);
+      row.append(info, del);
+      r.rideHistory.append(row);
+    }
+    if (r.rideHistoryEmpty) r.rideHistoryEmpty.hidden = rows.length > 0;
+    if (r.rideHistoryDelAllBtn) r.rideHistoryDelAllBtn.disabled = rows.length === 0;
   }
 
   _downloadRideCsv() {

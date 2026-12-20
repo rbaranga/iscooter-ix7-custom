@@ -17,6 +17,7 @@ const ASSETS = [
   './app/version.js',
   './app/prefs.js',
   './app/ride.js',
+  './app/rides.js',
   './app/alerts.js',
   './app/range.js',
   './app/wake-lock.js',
