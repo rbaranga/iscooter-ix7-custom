@@ -4,7 +4,7 @@
 
 import { APP_VERSION } from './version.js';
 import { RideStats, RideRecorder } from './ride.js';
-import { loadRides, saveRides, addRide, deleteRide, makeEntry, saveCurrent, clearCurrent, promoteSnapshot } from './rides.js';
+import { loadRides, saveRides, addRide, deleteRide, makeEntry, saveCurrent, clearCurrent, promoteSnapshot, saveTrack, loadTrack, forgetTracks, trackToSvgPath, toGpx } from './rides.js';
 import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
@@ -1184,16 +1184,22 @@ export class Dashboard {
     if (r.rideCsvBtn) r.rideCsvBtn.addEventListener('click', () => this._downloadRideCsv());
     // Ride history (Settings): delete one ride, or all of them after a confirm.
     if (r.rideHistory) r.rideHistory.addEventListener('click', (ev) => {
+      const gpx = ev.target && ev.target.closest ? ev.target.closest('button[data-gpx]') : null;
+      if (gpx) { this._exportGpx(gpx.dataset.gpx); return; }
       const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-id]') : null;
       if (!btn) return;
-      this._rides = deleteRide(this._rides, btn.dataset.id);
+      const before = this._rides;
+      this._rides = deleteRide(before, btn.dataset.id);
+      forgetTracks(storeOrNull(), before, this._rides);
       this._persistRides('Ride deleted, but storage could not be updated');
       this._renderRides();
     });
     if (r.rideHistoryDelAllBtn) r.rideHistoryDelAllBtn.addEventListener('click', () => {
       if (!this._rides.length) return;
       if (typeof confirm === 'function' && !confirm('Delete all saved rides on this device?')) return;
+      const before = this._rides;
       this._rides = [];
+      forgetTracks(storeOrNull(), before, this._rides);
       this._persistRides('Rides deleted, but storage could not be updated');
       this._renderRides();
     });
@@ -1221,8 +1227,12 @@ export class Dashboard {
     const st = this.ride.stats;
     clearCurrent(storeOrNull());
     if (!(st.distanceM > 0)) return;
-    const entry = makeEntry({ startedAt: st.startedAt ?? now, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm() });
-    this._rides = addRide(this._rides, entry);
+    const id = String(st.startedAt ?? now);
+    const hasTrack = st.track.length >= 2 && saveTrack(storeOrNull(), id, st.track);
+    const entry = makeEntry({ startedAt: st.startedAt ?? now, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm(), hasTrack });
+    const before = this._rides;
+    this._rides = addRide(before, entry);
+    forgetTracks(storeOrNull(), before, this._rides);
     this._persistRides('Ride not saved: storage full');
     this._renderRides();
   }
@@ -1231,7 +1241,7 @@ export class Dashboard {
   _saveRideSnapshot(now) {
     const st = this.ride.stats;
     if (!(st.distanceM > 0) || st.startedAt === null) return;
-    if (!saveCurrent(storeOrNull(), { startedAt: st.startedAt, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm() })) {
+    if (!saveCurrent(storeOrNull(), { startedAt: st.startedAt, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm(), track: st.track })) {
       debugLog.log('ride', 'snapshot not saved (storage full or unavailable)');
     }
   }
@@ -1257,17 +1267,47 @@ export class Dashboard {
       row.className = 'rideRow';
       const info = document.createElement('span');
       info.textContent = `${when} · ${(e.distanceKm * km).toFixed(2)} ${distLabel} · ${fmtDur(e.durationMs)} · max ${(e.maxSpeedKmh * f).toFixed(1)} ${speedLabel} · +${e.climbM} m · ${e.whKm === null ? '—' : `${e.whKm} Wh/km`}${e.interrupted ? ' · interrupted' : ''}`;
+      const track = e.hasTrack ? loadTrack(storeOrNull(), e.id) : [];
+      const d = trackToSvgPath(track);
+      const parts = [info];
+      if (d) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 120 72');
+        svg.setAttribute('class', 'routeSvg');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', `Route of the ride from ${when}`);
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        svg.append(path);
+        parts.push(svg);
+        const gpx = document.createElement('button');
+        gpx.type = 'button';
+        gpx.className = 'btn';
+        gpx.dataset.gpx = e.id;
+        gpx.textContent = 'GPX';
+        gpx.setAttribute('aria-label', `Export GPX of the ride from ${when}`);
+        parts.push(gpx);
+      }
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'btn';
       del.dataset.id = e.id;
       del.textContent = 'Delete';
       del.setAttribute('aria-label', `Delete ride from ${when}`);
-      row.append(info, del);
+      parts.push(del);
+      row.append(...parts);
       r.rideHistory.append(row);
     }
     if (r.rideHistoryEmpty) r.rideHistoryEmpty.hidden = rows.length > 0;
     if (r.rideHistoryDelAllBtn) r.rideHistoryDelAllBtn.disabled = rows.length === 0;
+  }
+
+  // GPX 1.1 of one ride's route. Saved as a file (no network); a ride without a route only shows a status.
+  _exportGpx(id) {
+    const e = this._rides.find((r) => r.id === id);
+    const track = loadTrack(storeOrNull(), id);
+    if (!e || track.length < 2) { this._setStatus('No route saved for this ride', 'warn'); return; }
+    this._saveFile(`ix7-ride-${new Date(e.startedAt).toISOString().replace(/[:.]/g, '-')}.gpx`, toGpx(`iX7 ride ${new Date(e.startedAt).toISOString()}`, track), 'application/gpx+xml');
   }
 
   _downloadRideCsv() {
@@ -1277,8 +1317,8 @@ export class Dashboard {
     this._saveFile(`ix7-ride-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`, csv);
   }
 
-  _saveFile(name, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  _saveFile(name, text, type = 'text/csv') {
+    const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();

@@ -14,6 +14,9 @@ const STEADY_MIN_KMH = 12;
 const JERK_REF = 4;            // m/s^3 forward-jerk RMS that scores 37 (100/e); calibrate with real rides
 const KICK_WINDOW_MS = 1500;   // look for the kick this long after a gear shift
 const RAW_MAX = 200000;        // raw motion rows kept in memory (~55 min at 60 Hz)
+const TRACK_STEP_M = 10;       // route points closer than this to the last kept point are skipped
+const TRACK_MAX = 500;         // route points kept; when full, every other point is dropped (keeps the shape)
+const TRACK_GAP_MS = 60000;    // no fix for this long (lost GPS): the next point starts a new segment, no line across
 
 export function haversine(lat1, lon1, lat2, lon2) {
   const rad = (d) => (d * Math.PI) / 180;
@@ -41,6 +44,8 @@ export class RideStats {
     this.maxDecel = 0;
     this.kicks = [];       // { t, jerk, shift }
     this.samples = [];     // 1 Hz rows for the CSV export (see addSample)
+    this.track = [];       // route: { lat, lon, t, seg? } (seg = starts a new segment; no line is drawn to it)
+    this._trackBreak = false;
     this._fwdAxis = null;  // { x, y, z } accumulated correlation of horizontal phone accel with scooter accel
     this._accScooter = 0;  // m/s^2, from scooter speed
     this._rms = { all: { f: 0, v: 0, n: 0 }, steady: { f: 0, v: 0, n: 0 }, win: { f: 0, v: 0, n: 0, af: 0, av: 0 } };
@@ -72,6 +77,7 @@ export class RideStats {
     } else {
       this._fix = { lat, lon, t };
     }
+    this._addTrack(lat, lon, t);
     if (typeof alt === 'number' && Number.isFinite(alt)) {
       if (this._altRef === null) this._altRef = alt;
       const diff = alt - this._altRef;
@@ -79,6 +85,26 @@ export class RideStats {
       else if (diff <= -CLIMB_HYST_M) { this.descentM += -diff; this._altRef = alt; }
     }
   }
+
+  // Route points for the map and GPX. A point is kept when it is TRACK_STEP_M from the last kept point.
+  // A point after a gap (no fix for TRACK_GAP_MS, or recording was switched off and on) starts a new segment.
+  _addTrack(lat, lon, t) {
+    const last = this.track[this.track.length - 1];
+    const brk = this._trackBreak || (!!last && t - last.t > TRACK_GAP_MS);
+    if (last && !brk && haversine(last.lat, last.lon, lat, lon) < TRACK_STEP_M) return;
+    this._trackBreak = false;
+    if (this.track.length >= TRACK_MAX) {
+      this.track = this.track.filter((p, i) => i % 2 === 0 || p.seg);
+      // Extreme case (many gaps): drop the segment flags too, so the list stays bounded.
+      if (this.track.length >= TRACK_MAX) this.track = this.track.filter((_, i) => i % 2 === 0);
+    }
+    const p = { lat, lon, t };
+    if (brk && last) p.seg = true;
+    this.track.push(p);
+  }
+
+  // Next point starts a new segment (recording was switched on again).
+  breakTrack() { this._trackBreak = true; }
 
   // Scooter speed sample (km/h) at time t (ms). Samples closer than 0.3 s are skipped: frames can arrive
   // in bursts, and a 0.1 km/h step over a few ms would look like a huge acceleration.
@@ -243,6 +269,7 @@ export class RideRecorder {
   start() {
     if (this.active) return true;
     this.active = true;
+    this.stats.breakTrack();
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('devicemotion', this._onMotion);
     if (this.supported) {
       this._watch = navigator.geolocation.watchPosition(

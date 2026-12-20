@@ -110,3 +110,43 @@ test('raw motion rows carry gyroscope and GPS speed (km/h) and heading', () => {
   rec._onMotion({ acceleration: { x: 1, y: 2, z: 3 }, accelerationIncludingGravity: { x: 1, y: 2, z: 12 }, rotationRate: { alpha: 4, beta: 5, gamma: 6 } });
   assert.deepEqual(rec.stats.raw[0].slice(9), [4, 5, 6, 18, 90]);
 });
+
+test('route: a point is kept only when it is 10 m or more from the last kept point', () => {
+  const s = new RideStats();
+  s.addFix({ lat: 48, lon: 11, t: 0 });
+  s.addFix({ lat: 48.00005, lon: 11, t: 1000 });   // ~5.6 m: skipped
+  s.addFix({ lat: 48.0002, lon: 11, t: 2000 });    // ~22 m from the first point: kept
+  assert.equal(s.track.length, 2);
+  assert.equal(s.track[1].lat, 48.0002);
+  assert.equal(s.track[1].seg, undefined);
+});
+
+test('route: stays at most 500 points on a long ride, and keeps the latest point', () => {
+  const s = new RideStats();
+  for (let i = 0; i < 3000; i++) {
+    s.addFix({ lat: 48 + i * 0.000135, lon: 11, t: i * 1000 });   // ~15 m per fix
+    assert.ok(s.track.length <= 500, `length ${s.track.length} at fix ${i}`);
+  }
+  assert.ok(s.track.length > 200);
+  assert.equal(s.track[s.track.length - 1].t, 2999 * 1000);
+});
+
+test('route: a fix after a 60 s gap starts a new segment (no line across the gap)', () => {
+  const s = new RideStats();
+  s.addFix({ lat: 48, lon: 11, t: 0 });
+  s.addFix({ lat: 48.0002, lon: 11, t: 1000 });
+  s.addFix({ lat: 48.01, lon: 11, t: 200000 });    // lost GPS, then far away
+  assert.equal(s.track.length, 3);
+  assert.equal(s.track[2].seg, true);
+});
+
+test('route: breakTrack (recording switched on again) starts a new segment; reset clears the route', () => {
+  const s = new RideStats();
+  s.addFix({ lat: 48, lon: 11, t: 0 });
+  s.addFix({ lat: 48.0002, lon: 11, t: 1000 });
+  s.breakTrack();
+  s.addFix({ lat: 48.0004, lon: 11, t: 2000 });
+  assert.equal(s.track[2].seg, true);
+  s.reset();
+  assert.deepEqual(s.track, []);
+});

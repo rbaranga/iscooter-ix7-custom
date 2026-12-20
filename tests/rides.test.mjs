@@ -99,3 +99,86 @@ test('promoteSnapshot: an already saved ride with the same id is not duplicated'
   saveCurrent(s, { startedAt: 500, endedAt: 900000, summary: summary(), whKm: null });
   assert.equal(promoteSnapshot(saved, s).list.length, 1);
 });
+
+import { saveTrack, loadTrack, forgetTracks, trackToSvgPath, toGpx, trackKey } from '../app/rides.js';
+
+const pts = [
+  { lat: 48, lon: 11, t: Date.UTC(2026, 0, 1, 10) },
+  { lat: 48.001, lon: 11.001, t: Date.UTC(2026, 0, 1, 10, 0, 30) },
+  { lat: 48.002, lon: 11.002, t: Date.UTC(2026, 0, 1, 10, 5), seg: true },
+  { lat: 48.003, lon: 11.002, t: Date.UTC(2026, 0, 1, 10, 5, 30) },
+];
+
+test('saveTrack / loadTrack: round trip, a quota error returns false, corrupt data gives []', () => {
+  const s = fakeStore();
+  assert.equal(saveTrack(s, '7', pts), true);
+  assert.deepEqual(loadTrack(s, '7'), pts);
+  assert.equal(saveTrack(fakeStore({ full: true }), '7', pts), false);
+  s.m.set(trackKey('8'), '{bad');
+  assert.deepEqual(loadTrack(s, '8'), []);
+});
+
+test('makeEntry: hasTrack defaults to false', () => {
+  assert.equal(makeEntry({ startedAt: 1, endedAt: 2, summary: summary() }).hasTrack, false);
+  assert.equal(makeEntry({ startedAt: 1, endedAt: 2, summary: summary(), hasTrack: true }).hasTrack, true);
+});
+
+test('trackToSvgPath: one M per segment start, one L for every other point; null under 2 points', () => {
+  const d = trackToSvgPath(pts);
+  assert.equal((d.match(/M/g) || []).length, 2);
+  assert.equal((d.match(/L/g) || []).length, 2);
+  assert.equal(trackToSvgPath([pts[0]]), null);
+  assert.equal(trackToSvgPath([]), null);
+  const nums = d.match(/-?\d+(\.\d+)?/g).map(Number);
+  assert.ok(nums.every((n) => Number.isFinite(n) && n >= -0.01 && n <= 120.01), d);
+});
+
+test('trackToSvgPath: two identical points do not divide by zero', () => {
+  const d = trackToSvgPath([pts[0], pts[0]]);
+  assert.ok(!/NaN|Infinity/.test(d), d);
+});
+
+test('toGpx: GPX 1.1 root, one trkpt per point, a new trkseg at each segment start, escaped name', () => {
+  const x = toGpx('a & <b>', pts);
+  assert.ok(x.startsWith('<?xml version="1.0"'));
+  assert.ok(x.includes('<gpx version="1.1" creator="iX7 custom PWA" xmlns="http://www.topografix.com/GPX/1/1">'));
+  assert.equal((x.match(/<trkpt /g) || []).length, pts.length);
+  assert.equal((x.match(/<trkseg>/g) || []).length, 2);
+  assert.equal((x.match(/<\/trkseg>/g) || []).length, 2);
+  assert.ok(x.includes('<name>a &amp; &lt;b&gt;</name>'));
+  assert.ok(x.includes('<time>2026-01-01T10:00:00.000Z</time>'));
+  assert.equal((x.match(/<\/gpx>/g) || []).length, 1);
+});
+
+test('toGpx: an empty route is still a valid GPX document with no points', () => {
+  const x = toGpx('empty', []);
+  assert.equal((x.match(/<trkpt/g) || []).length, 0);
+  assert.ok(x.includes('</gpx>'));
+});
+
+test('forgetTracks: removes the route of a deleted or capped ride, keeps the others', () => {
+  const s = fakeStore();
+  saveTrack(s, '1', pts); saveTrack(s, '2', pts);
+  forgetTracks(s, [ride(1), ride(2)], [ride(2)]);
+  assert.equal(s.m.has(trackKey('1')), false);
+  assert.equal(s.m.has(trackKey('2')), true);
+});
+
+test('promoteSnapshot: the route in the reload snapshot is kept with the interrupted ride', () => {
+  const s = fakeStore();
+  s.m.set(CURRENT_KEY, JSON.stringify({ startedAt: 500, endedAt: 900, summary: summary(), track: pts }));
+  const { list, promoted } = promoteSnapshot([], s);
+  assert.equal(promoted, true);
+  assert.equal(list[0].hasTrack, true);
+  assert.equal(list[0].interrupted, true);
+  assert.deepEqual(loadTrack(s, '500'), pts);
+});
+
+test('promoteSnapshot: a full storage keeps the ride without its route', () => {
+  const s = fakeStore({ full: true });
+  s.m.set(CURRENT_KEY, JSON.stringify({ startedAt: 500, endedAt: 900, summary: summary(), track: pts }));
+  const { list, promoted } = promoteSnapshot([], s);
+  assert.equal(promoted, true);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].hasTrack, false);
+});

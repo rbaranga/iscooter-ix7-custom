@@ -29,6 +29,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 | Range on main screen, odometer in Settings | Yes (simulated) | Yes (live telemetry) |
 | Fault code warning (number only, no meaning) | No (simulator sends no fault) | Yes (live telemetry) |
 | Ride history: last 30 finished rides on this device, delete, interrupted rides kept | Yes (phone sensors) | No (no BLE needed) |
+| Route drawn in the ride history and GPX 1.1 export (saved on the device, no map tiles or network) | Yes (phone GPS) | No |
 
 ## Safety (DE ABE)
 
