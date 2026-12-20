@@ -26,6 +26,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 | Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock) |
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
+| Range on main screen, odometer in Settings | Yes (simulated) | Yes (live telemetry) |
 
 ## Safety (DE ABE)
 

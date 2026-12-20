@@ -865,6 +865,20 @@ test('Dashboard unit toggle switches speed, distance and gauge labels', async ()
   sim.stop();
 });
 
+test('Dashboard main screen shows range (mainRange), Settings keeps the odometer', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const sim = new Simulator();
+  const dash = new Dashboard({ simulator: sim, el: doc });
+  dash.init();
+  await map.get('initDemoBtn').dispatch('click');
+  sim.speed = 10;
+  sim.step(0);
+  const text = map.get('mainRange').textContent;
+  assert.ok(text === '—' || /^≈ \d+–\d+ km/.test(text), `unexpected mainRange text: ${text}`);
+  assert.ok(map.get('odo').textContent.endsWith(' km'));
+  sim.stop();
+});
+
 test('Dashboard init screen hides status unless error/warn', () => {
   const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
   assert.match(html, /<div id="initStatus" class="status" hidden>/);

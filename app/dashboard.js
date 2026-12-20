@@ -512,11 +512,12 @@ export class Dashboard {
 
     // Trip / ODO / Motor temp (from 0x21)
     if (r.trip) r.trip.textContent = ext ? (ext.trip * f).toFixed(1) + ` ${distLabel}` : `— ${distLabel}`;
-    if (r.range || r.consumption) {
+    if (r.range || r.mainRange || r.consumption) {
       const wk = this.cons && this.cons.whKm();
       const rg = estimateRange({ soc: this._socSteady(t.battery), whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
       const km = (v) => Math.round(v * f);
       if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
+      if (r.mainRange) r.mainRange.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}` : '—';
       if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
     }
     if (r.odo) r.odo.textContent = ext ? Math.round(ext.odo * f) + ` ${distLabel}` : `— ${distLabel}`;
@@ -795,7 +796,7 @@ export class Dashboard {
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
       'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'motorTempNum', 'energyFlow', 'brakeStopSign',
       'gear', 'gearLabel', 'gearKmh', 'modeBadge',
-      'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp', 'range', 'consumption',
+      'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp', 'range', 'mainRange', 'consumption',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
