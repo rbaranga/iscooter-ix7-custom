@@ -30,6 +30,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 | Fault code warning (number only, no meaning) | No (simulator sends no fault) | Yes (live telemetry) |
 | Ride history: last 30 finished rides on this device, delete, interrupted rides kept | Yes (phone sensors) | No (no BLE needed) |
 | Route drawn in the ride history and GPX 1.1 export (saved on the device, no map tiles or network) | Yes (phone GPS) | No |
+| Find my scooter: last seen position, saved on an accidental link loss (phone GPS at that moment, shown with accuracy, opens a map only when tapped). Not on Disconnect or in demo mode. Not recorded if the app is backgrounded or killed, or GPS is denied | Demo: No | Yes (phone GPS, saved on loss) |
 
 ## Safety (DE ABE)
 

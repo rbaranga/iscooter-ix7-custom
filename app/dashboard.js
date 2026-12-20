@@ -8,6 +8,7 @@ import { loadRides, saveRides, addRide, deleteRide, makeEntry, saveCurrent, clea
 import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
+import { saveLastSeen, loadLastSeen, lastSeenFromFix, mapLink, LAST_SEEN_MAX_AGE_MS, LAST_SEEN_POOR_ACC_M } from './prefs.js';
 import { Telemetry, faultText } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
 import * as controls from './controls.js';
@@ -124,7 +125,9 @@ export class Dashboard {
     this._updateTopButtons();
     if (this.ble && typeof this.ble.onConnectionChange === 'function') {
       this._unsubConn = this.ble.onConnectionChange((isConn, reason) => {
+        this._lastSeenGen = (this._lastSeenGen || 0) + 1; // any change cancels a pending "last seen" position
         this.connected = isConn;
+        if (!isConn && reason === 'link lost' && !this.demoMode && !this.ble.intentionalDisconnect) this._captureLastSeen();
         this.gearbox.setConnectionState(isConn);
         this.gearbox.setWakeLock(wakeLock.active);
         debugLog.log('ui', `connection change connected=${isConn} reason=${reason}`);
@@ -138,8 +141,54 @@ export class Dashboard {
         this._updateModeUI();
       });
     }
+    this._renderLastSeen();
     this._switchMode(this.demoMode);
     return this;
+  }
+
+  // Find my scooter: remember where the link was lost. Called only for an unintended loss outside demo mode.
+  // The position must be taken shortly before or after the loss (see lastSeenFromFix). A result that arrives
+  // after a reconnect or a newer connection change is dropped, so no later place is stored.
+  _captureLastSeen() {
+    const lossAt = Date.now();
+    const gen = this._lastSeenGen;
+    const done = (fix) => {
+      if (gen !== this._lastSeenGen || this.connected) return;
+      const pos = lastSeenFromFix(fix, lossAt);
+      if (pos && saveLastSeen(pos)) {
+        this._lastSeenNote = '';
+        debugLog.log('lastSeen', 'saved', { accuracy: pos.accuracy });
+      } else {
+        this._lastSeenNote = 'No position at last link loss';
+        debugLog.log('lastSeen', 'no position at link loss');
+      }
+      this._renderLastSeen();
+    };
+    const rideFix = this.ride && this.ride.lastFix;
+    if (rideFix && lossAt - rideFix.t <= LAST_SEEN_MAX_AGE_MS) { done(rideFix); return; }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) { done(null); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => done({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, t: p.timestamp || Date.now() }),
+      () => done(null),
+      { enableHighAccuracy: false, maximumAge: LAST_SEEN_MAX_AGE_MS, timeout: 5000 },
+    );
+  }
+
+  // Shows the saved position (connect screen and Settings). Opening the map is a tap; nothing is requested on render.
+  _renderLastSeen() {
+    const pos = loadLastSeen();
+    let text = 'Last seen: no position saved';
+    if (pos) {
+      const acc = pos.accuracy == null ? 'accuracy unknown' : `±${Math.round(pos.accuracy)} m${pos.accuracy > LAST_SEEN_POOR_ACC_M ? ' (poor accuracy)' : ''}`;
+      text = `Last seen: ${new Date(pos.t).toLocaleString()}, ${acc}`;
+    }
+    if (this._lastSeenNote) text += ` · ${this._lastSeenNote}`;
+    const href = pos ? mapLink(pos.lat, pos.lon) : '';
+    for (const [key, linkKey] of [['lastSeen', 'lastSeenLink'], ['lastSeenSettings', 'lastSeenSettingsLink']]) {
+      const r = this._refs;
+      if (r[key]) { r[key].textContent = text; r[key].hidden = false; }
+      if (r[linkKey]) { r[linkKey].href = href; r[linkKey].hidden = !pos; }
+    }
   }
 
   // ------------------------------------------------------------------ mode
@@ -832,7 +881,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);

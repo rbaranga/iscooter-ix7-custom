@@ -22,6 +22,8 @@
           <button id="initDemoBtn" class="initDemoBtn" type="button">Try Demo Mode</button>
         </div>
         <div id="initStatus" class="status" hidden></div>
+        <p id="lastSeen" class="connectSub" hidden></p>
+        <a id="lastSeenLink" class="coffeeLink" target="_blank" rel="noopener" hidden>Open last seen position on map</a>
         <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
       </div>
     </section>
@@ -462,6 +464,15 @@
           <p id="rideHistoryEmpty" class="infoText">No saved rides yet.</p>
           <div class="controlRow">
             <button id="rideHistoryDelAllBtn" class="btn" type="button">Delete all rides</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="secTitle">Find my scooter</h2>
+          <p class="infoText">Saved when the scooter link is lost by accident (not on Disconnect), from the phone GPS at that moment. Not saved in demo mode. The phone must still have GPS permission; a closed or backgrounded app may not record it.</p>
+          <p id="lastSeenSettings" class="infoText" hidden></p>
+          <div class="controlRow">
+            <a id="lastSeenSettingsLink" class="btn" target="_blank" rel="noopener" hidden>Open map</a>
           </div>
         </section>
 

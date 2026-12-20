@@ -249,6 +249,7 @@ export class RideRecorder {
     this.onUpdate = onUpdate;
     this.active = false;
     this._watch = null;
+    this.lastFix = null; // latest GPS fix while recording: { lat, lon, accuracy, t }
     this._onMotion = (e) => {
       const a = e.acceleration; // gravity removed; null on some devices
       const ag = e.accelerationIncludingGravity;
@@ -274,6 +275,8 @@ export class RideRecorder {
     if (this.supported) {
       this._watch = navigator.geolocation.watchPosition(
         (p) => {
+          // Kept even when the stats reject the fix (poor accuracy), so Find my scooter can judge it.
+          this.lastFix = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, t: p.timestamp || Date.now() };
           this.stats.addFix({ lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, accuracy: p.coords.accuracy, speed: p.coords.speed, heading: p.coords.heading, t: p.timestamp || Date.now() });
           if (this.onUpdate) this.onUpdate();
         },

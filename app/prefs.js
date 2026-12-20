@@ -46,3 +46,41 @@ export function restoreCommands(prefs, t) {
   if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear) && prefs.gear !== t.speedMode) cmds.push(controls.setRidingMode(prefs.gear));
   return cmds;
 }
+
+// Last place the scooter link was lost (Find my scooter). One value, overwritten each time; no history.
+const LAST_SEEN_KEY = 'ix7.lastSeen';
+export const LAST_SEEN_MAX_AGE_MS = 60000; // a position may be this old at the moment of link loss
+export const LAST_SEEN_FUTURE_SKEW_MS = 10000; // a position may be taken this long after the loss (a normal getCurrentPosition returns later)
+export const LAST_SEEN_POOR_ACC_M = 50;    // shown with a "poor accuracy" note above this radius
+
+// Accept a fix only if it was taken shortly before or just after the link loss (a request started at the loss
+// returns a little later). Fixes further out in either direction are rejected.
+export function lastSeenFromFix(fix, lossAt, maxAgeMs = LAST_SEEN_MAX_AGE_MS, futureSkewMs = LAST_SEEN_FUTURE_SKEW_MS) {
+  if (!fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lon) || !Number.isFinite(fix.t)) return null;
+  if (fix.t - lossAt > futureSkewMs || lossAt - fix.t > maxAgeMs) return null;
+  return { lat: fix.lat, lon: fix.lon, accuracy: Number.isFinite(fix.accuracy) ? fix.accuracy : null, t: fix.t };
+}
+
+export function saveLastSeen(pos, s = store()) {
+  if (!s || !pos) return false;
+  try {
+    s.setItem(LAST_SEEN_KEY, JSON.stringify({ lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, t: pos.t }));
+    return true;
+  } catch { return false; }
+}
+
+export function loadLastSeen(s = store()) {
+  if (!s) return null;
+  try {
+    const v = JSON.parse(s.getItem(LAST_SEEN_KEY) || 'null');
+    if (!v || !Number.isFinite(v.lat) || !Number.isFinite(v.lon) || !Number.isFinite(v.t)) return null;
+    return { lat: v.lat, lon: v.lon, accuracy: Number.isFinite(v.accuracy) ? v.accuracy : null, t: v.t };
+  } catch { return null; }
+}
+
+// Map link for a saved position. Opened only when the user taps it.
+export function mapLink(lat, lon) {
+  const la = lat.toFixed(5);
+  const lo = lon.toFixed(5);
+  return `https://www.openstreetmap.org/?mlat=${la}&mlon=${lo}#map=17/${la}/${lo}`;
+}

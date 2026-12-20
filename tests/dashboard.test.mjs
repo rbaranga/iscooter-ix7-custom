@@ -1266,3 +1266,64 @@ test('Dashboard: telemetry without a fault field keeps the fault banner hidden',
     controller: 0x20, country: 3, meterSupplier: 3 } });
   assert.equal(map.get('faultBanner').hidden, true);
 });
+
+// Find my scooter: position saved only on an unintended link loss, never in demo mode, never a late fix
+test('Dashboard Find my scooter: saves on link loss, not on Disconnect, demo, or a late fix after reconnect', async () => {
+  const store = new Map();
+  const prevLs = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let pending = null; // success callback held by the fake geolocation
+  const geoCalls = [];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { geolocation: { getCurrentPosition: (ok) => { geoCalls.push(ok); pending = ok; } } },
+  });
+  try {
+    const { map, doc } = makeMockDomFromHtml();
+    let notify = null;
+    const ble = { connected: false, connecting: false, intentionalDisconnect: false, onConnectionChange: (cb) => { notify = cb; return () => {}; } };
+    const dash = new Dashboard({ ble, el: doc });
+    dash.init();
+    const fix = (t) => ({ coords: { latitude: 52.5, longitude: 13.4, accuracy: 8 }, timestamp: t });
+
+    // Intentional disconnect (BLE reports the loss, but the user asked for it): no geolocation, nothing saved
+    ble.intentionalDisconnect = true;
+    notify(true, 'connected');
+    notify(false, 'link lost');
+    assert.equal(geoCalls.length, 0);
+
+    // Demo mode: no position recorded even if a loss is reported
+    ble.intentionalDisconnect = false;
+    dash.demoMode = true;
+    notify(false, 'link lost');
+    assert.equal(geoCalls.length, 0);
+    dash.demoMode = false;
+
+    // Unintended loss: one position request, saved when it arrives in time
+    notify(true, 'connected');
+    notify(false, 'link lost');
+    assert.equal(geoCalls.length, 1);
+    pending(fix(Date.now() + 500)); // a normal request returns a little after the loss: still saved
+    const saved = JSON.parse(store.get('ix7.lastSeen'));
+    assert.equal(saved.lat, 52.5);
+    assert.equal(saved.accuracy, 8);
+    assert.match(map.get('lastSeen').textContent, /±8 m/);
+    assert.equal(map.get('lastSeenLink').hidden, false);
+    assert.match(map.get('lastSeenLink').href, /mlat=52\.50000/);
+
+    // Loss, then reconnect before the position arrives: the late result must not be stored
+    store.delete('ix7.lastSeen');
+    notify(true, 'connected');
+    notify(false, 'link lost');
+    const late = pending;
+    notify(true, 'connected');
+    late(fix(Date.now()));
+    assert.equal(store.has('ix7.lastSeen'), false);
+    notify(false, 'disconnected');
+  } finally {
+    globalThis.localStorage = prevLs;
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete globalThis.navigator;
+  }
+});
