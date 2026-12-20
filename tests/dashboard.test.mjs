@@ -1426,3 +1426,21 @@ test('Dashboard auto light: once per dark period, mark only when sent, manual pr
     globalThis.localStorage = prevLs;
   }
 });
+
+test('Dashboard: each OFF -> ON starts a new ride; the earlier history entry is kept', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const ride = async (t0) => {
+    await map.get('rideToggleBtn').dispatch('click');
+    dash.ride.stats.addFix({ lat: 48, lon: 11, accuracy: 5, t: t0 });
+    dash.ride.stats.addFix({ lat: 48.001, lon: 11, accuracy: 5, t: t0 + 1000 });   // ~111 m
+    await map.get('rideToggleBtn').dispatch('click');
+  };
+  await ride(1000);
+  await ride(100000);
+  assert.equal(dash._rides.length, 2);
+  assert.notEqual(dash._rides[0].id, dash._rides[1].id);
+  assert.equal(dash._rides[0].distanceKm, 0.11);
+  assert.equal(dash._rides[1].distanceKm, 0.11);   // not the sum of both rides
+});

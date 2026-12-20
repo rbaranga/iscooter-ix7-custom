@@ -1346,15 +1346,22 @@ footer.bar {
   box-shadow: none;
 }
 
-/* running alert: always reachable, above everything */
-.alertBanner { position: fixed; left: 0; right: 0; top: 0; z-index: 100; display: flex; align-items: center;
+/* Both banners sit in one fixed column at the top, so they stack and neither hides the other.
+   Alarm first (always reachable), fault code below it. Taps pass through the column's empty space. */
+.banners { position: fixed; left: 0; right: 0; top: 0; z-index: 100; display: flex; flex-direction: column;
+  pointer-events: none; }
+.banners > * { pointer-events: auto; }
+/* running alert */
+.alertBanner { order: 0; display: flex; align-items: center;
   justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
   background: #c62828; color: #fff; font-weight: 700; }
 .alertBanner[hidden] { display: none; }
-/* scooter fault code: below the alarm banner, no button; clears when the scooter reports 0 */
-.faultBanner { position: fixed; left: 0; right: 0; top: 0; z-index: 99; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
-  background: #ef6c00; color: #fff; font-weight: 700; text-align: center; }
+/* scooter fault code: below the alarm banner, no button; clears when the scooter reports 0.
+   The safe-area inset is already in the alarm's padding when it shows, so only 10px here. */
+.faultBanner { order: 1; padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 10px;
+  background: #ef6c00; color: #fff; font-weight: 700; text-align: center; pointer-events: none; }
 .faultBanner[hidden] { display: none; }
+.banners:has(.alertBanner:not([hidden])) .faultBanner { padding-top: 10px; }
 .alertBanner .btn { background: #fff; color: #c62828; }
 
 .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); transform: translateX(-50%);

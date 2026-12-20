@@ -1256,7 +1256,12 @@ export class Dashboard {
       r.rideToggleBtn.classList?.toggle('active', this.ride.active);
     };
     const setOn = (on) => {
-      if (on) { this._rideCons ||= makeConsumption(); this.ride.start(); } else { this.ride.stop(); this._finishRide(); }
+      // OFF -> ON begins a new ride; the figures of the last saved ride stay on screen until then.
+      // Already recording (e.g. raw motion started during a ride): keep the ride in progress.
+      if (on) {
+        if (!this.ride.active) { this.ride.stats.newRide(); this._rideCons = makeConsumption(); }
+        this.ride.start();
+      } else { this.ride.stop(); this._finishRide(); }
       try { localStorage.setItem('ix7.ride', on ? '1' : '0'); } catch { /* ignore */ }
       sync();
     };

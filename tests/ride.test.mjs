@@ -150,3 +150,53 @@ test('route: breakTrack (recording switched on again) starts a new segment; rese
   s.reset();
   assert.deepEqual(s.track, []);
 });
+
+test('newRide: a new ride starts with fresh figures; CSV samples and raw motion rows are kept', () => {
+  const s = new RideStats();
+  s.raw = [];
+  s.addFix({ lat: 48, lon: 11, accuracy: 5, t: 1000 });
+  s.addFix({ lat: 48.001, lon: 11, accuracy: 5, t: 2000 });
+  s.samples.push({ t: 'x' });
+  s.addMotion(0, 0, 0, 1000);
+  assert.ok(s.distanceM > 100);
+  s.newRide();
+  assert.equal(s.startedAt, null);
+  assert.equal(s.distanceM, 0);
+  assert.deepEqual(s.track, []);
+  assert.equal(s.samples.length, 1);
+  assert.equal(s.raw.length, 1);
+});
+
+test('route cap: every gap stays marked after thinning (no line drawn across a gap)', () => {
+  const s = new RideStats();
+  const SEG_M = 0.01;            // 1.1 km between segments, points 22 m apart inside a segment
+  let t = 0;
+  for (let seg = 0; seg < 240; seg++) {
+    for (let k = 0; k < 5; k++) {
+      s.addFix({ lat: 48 + seg * SEG_M + k * 0.0002, lon: 11, accuracy: 5, t });
+      t += 1000;
+    }
+    t += 61000;                  // no fix for over 60 s: next segment
+  }
+  assert.ok(s.track.length < 500, String(s.track.length));
+  const segOf = (p) => Math.round((p.lat - 48) / SEG_M);
+  for (let i = 1; i < s.track.length; i++) {
+    if (segOf(s.track[i]) !== segOf(s.track[i - 1])) assert.equal(s.track[i].seg, true, `point ${i} starts a segment`);
+  }
+});
+
+test('route cap: a gap whose start point is thinned away marks the point added at that moment', () => {
+  const s = new RideStats();
+  // 500 points, each odd one after a 61 s gap: the first thinning pass keeps all 500 (segment starts),
+  // so the second pass runs and drops the odd segment starts, leaving a gap owed to the next point.
+  let t = 0;
+  for (let i = 0; i < 500; i++) {
+    if (i % 2 === 1) t += 61000;  // gap before every odd index
+    s.addFix({ lat: 48 + i * 0.0002, lon: 11, accuracy: 5, t });
+    t += 1000;
+  }
+  assert.equal(s.track.length, 500);
+  // 501st fix: no gap, 22 m on. Thinning drops the odd segment starts; this new point must take the owed mark.
+  s.addFix({ lat: 48 + 500 * 0.0002, lon: 11, accuracy: 5, t });
+  assert.equal(s.track[s.track.length - 1].seg, true, 'the point added after thinning carries the owed gap');
+});

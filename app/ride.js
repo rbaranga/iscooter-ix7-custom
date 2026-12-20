@@ -93,18 +93,45 @@ export class RideStats {
     const brk = this._trackBreak || (!!last && t - last.t > TRACK_GAP_MS);
     if (last && !brk && haversine(last.lat, last.lon, lat, lon) < TRACK_STEP_M) return;
     this._trackBreak = false;
+    let owed = false;
     if (this.track.length >= TRACK_MAX) {
-      this.track = this.track.filter((p, i) => i % 2 === 0 || p.seg);
-      // Extreme case (many gaps): drop the segment flags too, so the list stays bounded.
-      if (this.track.length >= TRACK_MAX) this.track = this.track.filter((_, i) => i % 2 === 0);
+      // First pass keeps segment starts. Second pass (extreme case, many gaps) keeps every other point only.
+      let thin = this._thinTrack((p, i) => i % 2 === 0 || p.seg);
+      if (thin.out.length >= TRACK_MAX) thin = this._thinTrack((_, i) => i % 2 === 0);
+      this.track = thin.out;
+      owed = thin.pending;
     }
     const p = { lat, lon, t };
-    if (brk && last) p.seg = true;
+    if ((brk && last) || owed) p.seg = true;
     this.track.push(p);
+  }
+
+  // Keeps the points where keep() is true. A dropped segment start hands its flag to the next kept point,
+  // so no line is drawn across the gap. pending = the flag is still owed to a point not yet recorded.
+  _thinTrack(keep) {
+    const out = [];
+    let pending = false;
+    this.track.forEach((p, i) => {
+      if (keep(p, i)) {
+        out.push(pending ? { ...p, seg: true } : p);
+        pending = false;
+      } else if (p.seg) {
+        pending = true;
+      }
+    });
+    return { out, pending };
   }
 
   // Next point starts a new segment (recording was switched on again).
   breakTrack() { this._trackBreak = true; }
+
+  // A new ride (recording switched on after a saved ride): all figures start again. The CSV samples and the
+  // raw motion rows already collected are kept until Reset.
+  newRide() {
+    const samples = this.samples;
+    this.reset();
+    this.samples = samples;
+  }
 
   // Scooter speed sample (km/h) at time t (ms). Samples closer than 0.3 s are skipped: frames can arrive
   // in bursts, and a 0.1 km/h step over a few ms would look like a huge acceleration.
