@@ -81,7 +81,7 @@
               <path id="speedArc" class="gaugeArc" d="M 52.61 202 A 124 124 0 1 1 267.39 202" fill="none" stroke="url(#speedGrad)" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" filter="url(#speedGlow)"/>
 
               <!-- Acceleration indicator: from the 10 mark, green to the right = accelerating, red to the left = slowing -->
-              <path id="accelArc" class="accelArc" d="" fill="none" stroke-width="7" stroke-linecap="round"/>
+              <path id="accelArc" class="accelArc" d="" fill="none" stroke-width="4" stroke-linecap="round"/>
 
               <!-- Inner ring -->
               <path class="gaugeInnerRing" d="M 64.74 195 A 110 110 0 1 1 255.26 195" fill="none"/>
@@ -205,11 +205,10 @@
             <div id="battery" class="batteryPct">— %</div>
 
             <button id="ebrakeBtn" class="circleBtn ebrakeBtn" type="button" aria-label="E-Brake level" aria-pressed="false" data-ebrake="0">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="5.5"/>
-                <path d="M4.5 7.5a9.5 9.5 0 0 0 0 9"/>
-                <path d="M19.5 7.5a9.5 9.5 0 0 1 0 9"/>
-                <path d="M12.5 9.2l-2 3.3h3l-2 3.3"/>
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.2 5.5a10 10 0 0 0 0 13M19.8 5.5a10 10 0 0 1 0 13"/>
+                <circle cx="12" cy="12" r="6"/>
+                <path d="M10.3 15V9h2.2a1.7 1.7 0 0 1 0 3.4h-2.2M12.3 12.4L14 15" stroke-width="1.5"/>
               </svg>
               <span id="ebrakeBadge" class="ebrakeBadge">A</span>
             </button>
@@ -218,8 +217,6 @@
 
         <div class="flowRow">
           <div id="energyFlow" class="energyFlow" data-flow="idle" aria-hidden="true">
-            <span class="flowDot">e<sup>−</sup></span>
-            <span class="flowDot">e<sup>−</sup></span>
             <span class="flowDot">e<sup>−</sup></span>
             <span class="flowDot">e<sup>−</sup></span>
             <span class="flowDot">e<sup>−</sup></span>
@@ -275,11 +272,7 @@
           </button>
           <button id="brakeBtn" class="circleBtn demoBtn brake" type="button" aria-label="Brake">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="6"/>
-              <path d="M4.5 7.5a9.5 9.5 0 0 0 0 9"/>
-              <path d="M19.5 7.5a9.5 9.5 0 0 1 0 9"/>
-              <line x1="12" y1="9" x2="12" y2="12.5"/>
-              <circle cx="12" cy="15" r="0.6" fill="currentColor"/>
+              <path d="M9 5v14M15 5v14"/>
             </svg>
           </button>
         </div>
@@ -307,6 +300,9 @@
         <div class="gearboxBottomRow">
           <button id="statusConnBtn" class="statusPill" type="button" aria-label="Bluetooth connection status">
             <span id="statusDot" class="statusDot"></span>
+            <svg class="exitIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 21h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-4M8 17l-5-5 5-5M3 12h12"/>
+            </svg>
             <span id="hdrStatus" class="status">Offline</span>
           </button>
 
@@ -325,7 +321,8 @@
         <div class="metricCard">
           <span class="metricIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>
+              <rect x="3" y="7" width="18" height="13" rx="2"/>
+              <path d="M7 7V4.5h2V7M15 7V4.5h2V7M6 13h4M8 11v4M14 13h4"/>
             </svg>
           </span>
           <span id="voltage" class="metricVal">— V</span>
@@ -334,8 +331,7 @@
         <div class="metricCard">
           <span class="metricIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="4" cy="12" r="2" fill="currentColor" stroke="none"/>
-              <path d="M6 12h3l2.2-6 3.2 12 2.4-6H21"/>
+              <polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>
             </svg>
           </span>
           <span id="current" class="metricVal">— A</span>
@@ -344,8 +340,8 @@
         <div class="metricCard">
           <span class="metricIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M8.3 9l1.6 6 2.1-4.5 2.1 4.5 1.6-6"/>
+              <rect x="6" y="8" width="11" height="10" rx="2"/>
+              <path d="M17 13h4M3 10v6M3 13h3M9 8V5h5v3"/>
             </svg>
           </span>
           <span id="power" class="metricVal">— W</span>
@@ -354,10 +350,8 @@
         <div class="metricCard">
           <span class="metricIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 12a3 3 0 1 1 6 0c0 2.5-3 5-3 5s-3-2.5-3-5z"/>
-              <circle cx="9" cy="11.5" r="1" fill="currentColor" stroke="none"/>
-              <path d="M14 6a2.5 2.5 0 1 1 5 0c0 2-2.5 4.2-2.5 4.2S14 8 14 6z"/>
-              <path d="M9 17.5c2.2 1.2 4.5.3 5.5-1.3.9-1.5 2.8-2 4.5-1.2"/>
+              <rect x="6" y="3" width="11" height="8" rx="1.5"/>
+              <path d="M19 6v2M9 5.5v3M12 5.5v3M2 18h20M5 15l-3 3 3 3M19 15l3 3-3 3"/>
             </svg>
           </span>
           <span id="mainRange" class="metricVal">—</span>
@@ -401,9 +395,9 @@
         <section class="card">
           <h2 class="secTitle">Support</h2>
           <p class="infoText">Free and open source. Source code and issues on GitHub; if it is useful to you:</p>
-          <div class="linkRow">
-            <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
-            <a class="coffeeLink" href="https://github.com/rbaranga/iscooter-ix7-custom" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <div class="controlRow debugBtns">
+            <a class="btn" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+            <a class="btn" href="https://github.com/rbaranga/iscooter-ix7-custom" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </section>
 
@@ -429,7 +423,9 @@
           <h2 class="secTitle">Alerts</h2>
           <p class="infoText">Vibration, sound and notification on this phone. Works while the app is open; a web app cannot watch in the background.</p>
           <div class="controlRow">
-            <button id="guardToggleBtn" class="btn" type="button" aria-pressed="false">Alarm alert: off</button>
+            <button id="guardToggleBtn" class="btn" type="button" aria-pressed="false">Alarm alert: ON</button>
+          </div>
+          <div class="controlRow">
             <button id="alertTestBtn" class="btn" type="button">Test alert</button>
           </div>
           <p id="guardInfo" class="infoText">The phone vibrates, sounds a siren and notifies when the scooter is moved while locked (the scooter sounds its own alarm; the phone follows the scooter's data, not its own sensors). Works while the app is open.</p>
@@ -440,13 +436,15 @@
           <p class="infoText">GPS and accelerometer of this phone. Needs location permission; data stays on the device.</p>
           <div class="controlRow">
             <button id="rideToggleBtn" class="btn" type="button" aria-pressed="false">Record ride: off</button>
-            <button id="rideResetBtn" class="btn" type="button">Reset</button>
-            <button id="rideCsvBtn" class="btn" type="button">Download CSV</button>
           </div>
           <div class="controlRow">
             <button id="rawMotionBtn" class="btn" type="button" aria-pressed="false">Record raw motion: off</button>
           </div>
           <p class="infoText">Every accelerometer and gyroscope sample, for filter tuning. Kept in memory only: save it before you close or reload the app.</p>
+          <div class="controlRow debugBtns">
+            <button id="rideResetBtn" class="btn" type="button">Reset</button>
+            <button id="rideCsvBtn" class="btn" type="button">Download CSV</button>
+          </div>
           <div class="row grid2">
             <div class="tile"><span class="lbl">Distance</span><span class="val" id="rideDist">—</span></div>
             <div class="tile"><span class="lbl">Time</span><span class="val" id="rideTime">—</span></div>
@@ -461,7 +459,10 @@
 
         <section class="card">
           <h2 class="secTitle">Ride history</h2>
-          <p class="infoText">Finished rides on this device, newest 30. A ride ends when you switch Record ride off. A ride cut short by a reload or a closed app is marked interrupted.</p>
+          <p class="infoText">When on, finished rides are kept on this device, newest 30. Off by default. A ride ends when you switch Record ride off. A ride cut short by a reload or a closed app is marked interrupted.</p>
+          <div class="controlRow">
+            <button id="rideHistoryToggleBtn" class="btn" type="button" aria-pressed="false">Record ride history: off</button>
+          </div>
           <div id="rideHistory" class="rideList"></div>
           <p id="rideHistoryEmpty" class="infoText">No saved rides yet.</p>
           <div class="controlRow">
@@ -481,7 +482,9 @@
         <section class="card">
           <h2 class="secTitle">Auto Light</h2>
           <p class="infoText">When on, the headlight is switched on once at sunset (and before sunrise, for the early-morning dark). It is never switched off by the app. The phone position is used for the sun times and kept in memory only. Off by default.</p>
-          <label class="controlRow"><input id="autoLightChk" type="checkbox"> Auto headlight at sunset</label>
+          <div class="controlRow">
+            <button id="autoLightBtn" class="btn" type="button" aria-pressed="false">Auto headlight at sunset: off</button>
+          </div>
         </section>
 
         <section class="card">
@@ -506,11 +509,11 @@
 
         <section class="card">
           <h2 class="secTitle">Extended Telemetry</h2>
-          <div class="row chips">
-            <div class="chip" id="gear">0</div>
-            <div class="chip" id="gearLabel">Walk</div>
-            <div class="chip" id="gearKmh">6 km/h</div>
-            <div class="chip toggle" id="modeBadge">Offline</div>
+          <div class="row grid2">
+            <div class="tile" id="gearTile0"><span class="lbl">1 · Walk</span><span class="val" id="gearMax0">6 km/h</span></div>
+            <div class="tile" id="gearTile1"><span class="lbl">2 · Eco</span><span class="val" id="gearMax1">10 km/h</span></div>
+            <div class="tile" id="gearTile2"><span class="lbl">3 · Race</span><span class="val" id="gearMax2">15 km/h</span></div>
+            <div class="tile" id="gearTile3"><span class="lbl">4 · Sport</span><span class="val" id="gearMax3">20 km/h</span></div>
           </div>
 
           <div class="row grid2">

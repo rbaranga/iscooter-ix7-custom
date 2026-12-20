@@ -103,3 +103,13 @@ export function saveAutoLightDay(day, s = store()) {
   if (!s) return false;
   try { s.setItem(AUTO_LIGHT_DAY_KEY, day); return true; } catch { return false; }
 }
+
+// Keeping finished rides is opt-in (default off).
+const HISTORY_KEY = 'ix7.rideHistory';
+export function rideHistoryEnabled(s = store()) {
+  try { return !!s && s.getItem(HISTORY_KEY) === '1'; } catch { return false; }
+}
+export function setRideHistoryEnabled(on, s = store()) {
+  if (!s) return;
+  try { s.setItem(HISTORY_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+}

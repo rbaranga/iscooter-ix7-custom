@@ -1,3 +1,4 @@
+import { flowRate } from '../app/dashboard.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -174,11 +175,10 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21, drives Open gearbox, a
 
   assert.equal(map.get('speed').textContent, '6.2');
   assert.equal(map.get('speedUnit').textContent, 'mph');
-  assert.equal(map.get('gearKmh').textContent, '6 mph');
+  assert.equal(map.get('gearMax2').textContent, '9 mph');
   assert.equal(map.get('motorTemp').textContent, '11 °C');
   assert.equal(map.get('odo').textContent, '12 mi');
   assert.equal(map.get('brake').className, 'val on');
-  assert.equal(map.get('modeBadge').textContent, 'Open (BLE)');
   assert.ok(map.get('fwProtocol').textContent.includes('1.01'));
   assert.ok(map.get('fwCountry').textContent.includes('DE'));
   assert.ok(map.get('fwSupplier').textContent.includes('BSW'));
@@ -193,7 +193,6 @@ test('Dashboard BLE connect subscribes, routes 0x20/0x21, drives Open gearbox, a
   await map.get('mode3').dispatch('click');
   await tick();
   assert.equal(dash.gearbox.mode, 'Closed');
-  assert.equal(map.get('modeBadge').textContent, 'Closed (BLE)');
 
   // Disconnect cleans up telemetry subscription
   await map.get('statusConnBtn').dispatch('click');
@@ -875,7 +874,7 @@ test('Dashboard main screen shows range (mainRange), Settings keeps the odometer
   sim.speed = 10;
   sim.step(0);
   const text = map.get('mainRange').textContent;
-  assert.ok(text === '—' || /^≈ \d+–\d+ km/.test(text), `unexpected mainRange text: ${text}`);
+  assert.ok(text === '—' || /^\d+ km$/.test(text), `unexpected mainRange text: ${text}`);
   assert.ok(map.get('odo').textContent.endsWith(' km'));
   sim.stop();
 });
@@ -1051,9 +1050,14 @@ test('Dashboard: alarm alert toggle and test button work without sensors', async
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
-  assert.match(map.get('guardToggleBtn').textContent, /off/);
+  assert.equal(dash.alarmAlertOn, true); // on by default
+  assert.match(map.get('guardToggleBtn').textContent, /ON/);
   await map.get('guardToggleBtn').dispatch('click');
-  assert.equal(dash.alarmAlertOn, true);
+  assert.equal(dash.alarmAlertOn, false);
+  const again = makeMockDomFromHtml();
+  const dash2 = new Dashboard({ el: again.doc });
+  dash2.init();
+  assert.equal(dash2.alarmAlertOn, globalThis.localStorage ? false : true); // an explicit "off" is kept
   await map.get('alertTestBtn').dispatch('click');
   assert.match(map.get('guardInfo').textContent, /Test alert sent via/);
 });
@@ -1428,6 +1432,9 @@ test('Dashboard auto light: once per dark period, mark only when sent, manual pr
 });
 
 test('Dashboard: each OFF -> ON starts a new ride; the earlier history entry is kept', async () => {
+  const prevStore = globalThis.localStorage;
+  const mem = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) } });
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
@@ -1437,10 +1444,26 @@ test('Dashboard: each OFF -> ON starts a new ride; the earlier history entry is 
     dash.ride.stats.addFix({ lat: 48.001, lon: 11, accuracy: 5, t: t0 + 1000 });   // ~111 m
     await map.get('rideToggleBtn').dispatch('click');
   };
+  assert.match(map.get('rideHistoryToggleBtn').textContent, /off/); // default off
+  await ride(1000);
+  assert.equal(dash._rides.length, 0);
+  await map.get('rideHistoryToggleBtn').dispatch('click');
   await ride(1000);
   await ride(100000);
   assert.equal(dash._rides.length, 2);
   assert.notEqual(dash._rides[0].id, dash._rides[1].id);
   assert.equal(dash._rides[0].distanceKm, 0.11);
   assert.equal(dash._rides[1].distanceKm, 0.11);   // not the sum of both rides
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: prevStore });
+});
+
+test('flowRate: speed follows power when consuming and deceleration on regen', () => {
+  assert.equal(flowRate('consume', 0, 0), 1);
+  assert.equal(flowRate('consume', 900, 0), 1.5);
+  assert.equal(flowRate('consume', 1800, 0), 2.5);
+  assert.equal(flowRate('consume', 2500, 0), 2.5);
+  assert.equal(flowRate('regen', 0, 2.5), 1.5);
+  assert.equal(flowRate('regen', 0, -1), 1);
+  assert.equal(flowRate('regen', 0, undefined), 1);
+  assert.equal(flowRate('idle', 500, 3), 1);
 });

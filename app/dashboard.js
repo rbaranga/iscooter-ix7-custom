@@ -9,7 +9,7 @@ import { estimateRange, makeConsumption, plausibleAmbient } from './range.js';
 import { alertUser, stopAlert, onAlertChange, requestNotificationPermission, AlarmDetector } from './alerts.js';
 import { loadPrefs, savePrefs, restoreEnabled, setRestoreEnabled, restoreCommands } from './prefs.js';
 import { saveLastSeen, loadLastSeen, lastSeenFromFix, mapLink, LAST_SEEN_MAX_AGE_MS, LAST_SEEN_POOR_ACC_M } from './prefs.js';
-import { autoLightEnabled, setAutoLightEnabled, loadAutoLightDay, saveAutoLightDay } from './prefs.js';
+import { rideHistoryEnabled, setRideHistoryEnabled, autoLightEnabled, setAutoLightEnabled, loadAutoLightDay, saveAutoLightDay } from './prefs.js';
 import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
 import { Gearbox } from './gearbox.js';
@@ -17,11 +17,20 @@ import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
 
-const GEAR_LABELS = ['Walk', 'Eco', 'Race', 'Sport'];
 const GEAR_KMH = [6, 10, 15, 20];
 const EBRAKE_LABELS = ['Adaptive', 'Weak', 'Medium', 'Strong'];
 const COUNTRY_LABELS = { 1: 'US', 2: 'EU', 3: 'DE', 4: 'ES', 5: 'BR', 6: 'RU' };
 const SUPPLIER_LABELS = { 3: 'BSW' };
+// Electron speed, 1 = the CSS duration. Consume: by power, 0.5x at 0 W to 2.5x at 1800 W.
+// Regen: by deceleration, 0.5x to 2.5x from 5 km/h per s; 1x when there is no deceleration value.
+export function flowRate(flow, powerW, decelKmhS) {
+  let x;
+  if (flow === 'consume' && powerW > 0) x = powerW / 1800;
+  else if (flow === 'regen' && decelKmhS > 0) x = decelKmhS / 5;
+  else return 1;
+  return Math.round((0.5 + 2 * Math.min(1, x)) * 10) / 10;
+}
+
 const H_GATE_COORDS = [
   { x: -45, y: -45 }, // 0: Gear 1 (top-left)
   { x: -45, y: 45 },  // 1: Gear 2 (bottom-left)
@@ -614,12 +623,10 @@ export class Dashboard {
     // Gear + active riding mode button highlight + H-gate + mode badge.
     // A gear we just commanded is shown at once; stale telemetry must not bounce it back for ~1 s.
     const shownGear = this._holds('gear', t.speedMode) ? this._holdMap.gear.value : t.speedMode;
-    if (r.gear) r.gear.textContent = String(shownGear);
-    if (r.gearLabel) r.gearLabel.textContent = GEAR_LABELS[shownGear] ?? '—';
-    if (r.gearKmh) {
-      const baseKmh = GEAR_KMH[shownGear];
-      r.gearKmh.textContent = baseKmh != null ? `${Math.round(baseKmh * f)} ${speedLabel}` : '—';
-    }
+    GEAR_KMH.forEach((kmh, i) => {
+      if (r[`gearMax${i}`]) r[`gearMax${i}`].textContent = `${Math.round(kmh * f)} ${speedLabel}`;
+      r[`gearTile${i}`]?.classList?.toggle('active', i === shownGear);
+    });
 
     this._setHGateGear(shownGear);
     this._updateModeBadge();
@@ -632,7 +639,14 @@ export class Dashboard {
       if (ext.power > THROTTLE_W || ext.current > THROTTLE_A) flow = 'consume';
       else if (t.speed > 0) flow = 'regen'; // rolling without drawing power: the scooter never reports negative values
     }
-    if (r.energyFlow) r.energyFlow.setAttribute?.('data-flow', flow);
+    if (r.energyFlow) {
+      r.energyFlow.setAttribute?.('data-flow', flow);
+      // playbackRate, not animation-duration: the dots keep their place when the speed changes
+      const rate = flowRate(flow, ext?.power, this._decelKmhS);
+      for (const a of r.energyFlow.getAnimations?.({ subtree: true }) ?? []) {
+        if (a.playbackRate !== rate) a.updatePlaybackRate(rate);
+      }
+    }
     this._renderAccel();
 
     // Battery / segmented bar / voltage / current / power
@@ -652,7 +666,7 @@ export class Dashboard {
       const rg = estimateRange({ soc: this._socSteady(t.battery), whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
       const km = (v) => Math.round(v * f);
       if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
-      if (r.mainRange) r.mainRange.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}` : '—';
+      if (r.mainRange) r.mainRange.textContent = rg ? `${km(rg.lo)} ${distLabel}` : '—';
       if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
     }
     if (r.odo) r.odo.textContent = ext ? Math.round(ext.odo * f) + ` ${distLabel}` : `— ${distLabel}`;
@@ -736,17 +750,6 @@ export class Dashboard {
     const activeGb = this.demoMode && this.simulator ? this.simulator.gearbox : this.gearbox;
     const gbMode = activeGb.mode;
 
-    let badge = 'Offline';
-    if (this.demoMode) {
-      badge = `${gbMode} (demo)`;
-    } else if (this.connected || (this.ble && this.ble.connected)) {
-      if (gbMode === 'Open') {
-        badge = wakeLock.active ? 'Open (BLE)' : 'Open (no WakeLock)';
-      } else {
-        badge = 'Closed (BLE)';
-      }
-    }
-    if (r.modeBadge) r.modeBadge.textContent = badge;
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
 
     const isManual = gbMode === 'Closed';
@@ -930,7 +933,7 @@ export class Dashboard {
       'connectView', 'initConnBtn', 'initDemoBtn', 'initStatus',
       'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
       'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'motorTempNum', 'energyFlow', 'brakeStopSign',
-      'gear', 'gearLabel', 'gearKmh', 'modeBadge',
+      'gearTile0', 'gearTile1', 'gearTile2', 'gearTile3', 'gearMax0', 'gearMax1', 'gearMax2', 'gearMax3',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp', 'range', 'mainRange', 'consumption',
       'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
       'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
@@ -939,7 +942,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightChk',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1149,6 +1152,7 @@ export class Dashboard {
     if (r.lockBtn) {
       r.lockBtn.addEventListener('click', () => {
         this.locked = !this.locked;
+        if (this.locked && this.alarmAlertOn) requestNotificationPermission();
         this._updateTopButtons();
         this._sendControl(controls.lock(this.locked));
       });
@@ -1188,8 +1192,8 @@ export class Dashboard {
   // Alerts card: the phone alerts when the SCOOTER's own alarm goes off. Phone motion plays no part.
   _wireAlerts() {
     const r = this._refs;
-    let on = false;
-    try { on = localStorage.getItem('ix7.alarmAlert') === '1'; } catch { /* ignore */ }
+    let on = true; // default on: only an explicit "off" disables it
+    try { on = localStorage.getItem('ix7.alarmAlert') !== '0'; } catch { /* ignore */ }
     this.alarmAlertOn = on;
     const sync = () => {
       if (!r.guardToggleBtn) return;
@@ -1201,6 +1205,7 @@ export class Dashboard {
       r.guardToggleBtn.addEventListener('click', async () => {
         this.alarmAlertOn = !this.alarmAlertOn;
         try { localStorage.setItem('ix7.alarmAlert', this.alarmAlertOn ? '1' : '0'); } catch { /* ignore */ }
+        debugLog.log('alert', 'alarm alert switched', { on: this.alarmAlertOn });
         if (this.alarmAlertOn) await requestNotificationPermission();
         sync();
       });
@@ -1220,8 +1225,13 @@ export class Dashboard {
   _checkAlarm(t, extended) {
     if (!this._alarm) this._alarm = new AlarmDetector();
     const now = Date.now();
+    if (!!t.locked !== !!this._alarmLocked) {
+      this._alarmLocked = !!t.locked;
+      debugLog.log('alert', t.locked ? 'scooter locked' : 'scooter unlocked', { alarmAlert: this.alarmAlertOn });
+    }
     if (extended && extended !== this._alarmExt) { this._alarmExt = extended; this._alarmOn = this._alarm.update(t.locked, extended, now); } // fresh 0x21 frames only
     else if (!t.locked) this._alarmOn = this._alarm.update(false, null, now);
+    if (this._alarmOn && !this._alarmPrev && !this.alarmAlertOn) debugLog.log('alert', 'scooter alarm detected, alert is off');
     if (this._alarmOn && !this._alarmPrev && this.alarmAlertOn && now - (this._alarmAt || 0) > 15000) {
       this._alarmAt = now;
       debugLog.log('alert', 'scooter alarm (locked, moved)', { W: extended && extended.power, A: extended && extended.current });
@@ -1266,6 +1276,20 @@ export class Dashboard {
       sync();
     };
     if (r.rideToggleBtn) r.rideToggleBtn.addEventListener('click', () => setOn(!this.ride.active));
+    if (r.rideHistoryToggleBtn) {
+      const syncHistory = () => {
+        const on = rideHistoryEnabled();
+        r.rideHistoryToggleBtn.textContent = `Record ride history: ${on ? 'ON' : 'off'}`;
+        r.rideHistoryToggleBtn.setAttribute?.('aria-pressed', String(on));
+        r.rideHistoryToggleBtn.classList?.toggle('active', on);
+      };
+      r.rideHistoryToggleBtn.addEventListener('click', () => {
+        setRideHistoryEnabled(!rideHistoryEnabled());
+        if (!rideHistoryEnabled()) clearCurrent(storeOrNull()); // no snapshot of an unwanted ride
+        syncHistory();
+      });
+      syncHistory();
+    }
     // Raw accelerometer capture to tune the smoothness filter: tap to start, tap again to stop and save.
     const syncRaw = () => {
       if (!r.rawMotionBtn) return;
@@ -1339,7 +1363,7 @@ export class Dashboard {
   _finishRide(now = Date.now()) {
     const st = this.ride.stats;
     clearCurrent(storeOrNull());
-    if (!(st.distanceM > 0)) return;
+    if (!rideHistoryEnabled() || !(st.distanceM > 0)) return;
     const id = String(st.startedAt ?? now);
     const hasTrack = st.track.length >= 2 && saveTrack(storeOrNull(), id, st.track);
     const entry = makeEntry({ startedAt: st.startedAt ?? now, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm(), hasTrack });
@@ -1353,7 +1377,7 @@ export class Dashboard {
   // Written with the 30 s sample save, so a reload mid-ride keeps the ride so far.
   _saveRideSnapshot(now) {
     const st = this.ride.stats;
-    if (!(st.distanceM > 0) || st.startedAt === null) return;
+    if (!rideHistoryEnabled() || !(st.distanceM > 0) || st.startedAt === null) return;
     if (!saveCurrent(storeOrNull(), { startedAt: st.startedAt, endedAt: now, summary: st.summary(now), whKm: this._rideWhKm(), track: st.track })) {
       debugLog.log('ride', 'snapshot not saved (storage full or unavailable)');
     }
@@ -1577,12 +1601,19 @@ export class Dashboard {
     if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
     if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
     if (r.debugClearBtn) r.debugClearBtn.addEventListener('click', () => debugLog.clear());
-    if (r.autoLightChk) {
-      r.autoLightChk.checked = autoLightEnabled();
-      r.autoLightChk.addEventListener('change', () => {
-        setAutoLightEnabled(!!r.autoLightChk.checked);
-        debugLog.log('ui', `auto light after sunset ${r.autoLightChk.checked ? 'on' : 'off'}`);
+    if (r.autoLightBtn) {
+      const syncAutoLight = () => {
+        const on = autoLightEnabled();
+        r.autoLightBtn.textContent = `Auto headlight at sunset: ${on ? 'ON' : 'off'}`;
+        r.autoLightBtn.setAttribute?.('aria-pressed', String(on));
+        r.autoLightBtn.classList?.toggle('active', on);
+      };
+      r.autoLightBtn.addEventListener('click', () => {
+        setAutoLightEnabled(!autoLightEnabled());
+        debugLog.log('ui', `auto light after sunset ${autoLightEnabled() ? 'on' : 'off'}`);
+        syncAutoLight();
       });
+      syncAutoLight();
     }
 
     if (r.restoreStateBtn) {
