@@ -1,4 +1,4 @@
-import { flowRate } from '../app/dashboard.js';
+import { flowRate, shifterRoute, shifterPointAt, shifterLength, shifterTrail, speedLights } from '../app/dashboard.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -69,7 +69,6 @@ function makeMockDomFromHtml() {
     doc: {
       querySelector(sel) {
         if (sel === '.shell') return shell;
-        if (sel === '.shifterShaft') return map.get('shifterShaft') || null;
         if (sel === '.shifterBall') return map.get('shifterBall') || null;
         return sel.startsWith('#') ? map.get(sel.slice(1)) || null : null;
       },
@@ -120,7 +119,7 @@ test('Dashboard caches every control and telemetry ID from index.html', () => {
     'mainView', 'settingsView', 'settingsBtn', 'settingsCloseBtn',
     'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
     'statusConnBtn', 'statusDot', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'energyFlow',
-    'batterySegments', 'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall',
+    'batterySegments', 'hGate', 'shifterKnob', 'shifterBall', 'shiftLights', 'shiftTrailLine', 'shiftRing',
     'mode0', 'mode1', 'mode2', 'mode3',
     'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'brakeStopSign',
     'unitBtn', 'lockBtn',
@@ -317,8 +316,7 @@ test('Dashboard MANUAL/AUTO, 1WD/2WD pills + .mode-2wd, #statusConnBtn, H-gate, 
   await tick();
   assert.equal(map.get('hGate').getAttribute('data-gear'), '2');
   assert.equal(map.get('mode2').classList.contains('active'), true);
-  assert.equal(map.get('shifterBall').style.transform, 'translate(45px, -45px)');
-  assert.equal(map.get('shifterShaft').style.transform, 'rotate(45deg)');
+  assert.equal(map.get('shifterBall').style.transform, 'translate(48px, -48px)');
 
   // Light, lock, cruise, and ebrake buttons update active / aria-pressed / badge
   await map.get('lightBtn').dispatch('click');
@@ -557,115 +555,233 @@ test('Dashboard motor temperature bar updates subSpeedFill and toggles #tempCold
   assert.equal(map.get('tempWarnIcon').hidden, true);
 });
 
-test('Dashboard H-gate uses direct (x, y) coordinates and interpolates 2->3 and 1->4 through center pivot', async () => {
+// Frame driver: runs queued rAF callbacks, advancing the stubbed clock by 16 ms per frame.
+function makeRafStub() {
+  const queue = [];
+  const clock = { now: 0 };
+  return {
+    queue,
+    clock,
+    install() {
+      const saved = { raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, now: performance.now };
+      globalThis.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
+      globalThis.cancelAnimationFrame = () => {};
+      performance.now = () => clock.now;
+      return () => {
+        globalThis.requestAnimationFrame = saved.raf;
+        globalThis.cancelAnimationFrame = saved.caf;
+        performance.now = saved.now;
+      };
+    },
+    // run frames until the queue is empty; onFrame(clockNow) after each frame
+    run(onFrame = () => {}, maxFrames = 200) {
+      for (let i = 0; i < maxFrames && queue.length; i++) {
+        clock.now += 16;
+        const cb = queue.shift();
+        cb(clock.now);
+        onFrame(clock.now);
+      }
+    },
+  };
+}
+
+test('Dashboard H-gate: knob rests at +-48 px, no shaft element', () => {
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
-
-  // Initial snap to gear 0 (-45, -45)
-  assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, -45px)');
-  assert.equal(map.get('shifterShaft').style.transform, 'rotate(-45deg)');
-
-  // All 4 gear coordinates snap directly without RAF
-  const expected = [
-    { x: -45, y: -45, angle: -45 },
-    { x: -45, y: 45, angle: -135 },
-    { x: 45, y: -45, angle: 45 },
-    { x: 45, y: 45, angle: 135 },
-  ];
+  assert.equal(map.get('shifterBall').style.transform, 'translate(-48px, -48px)');
+  assert.equal(map.get('shifterShaft'), undefined, 'shaft removed');
+  const expected = [[-48, -48], [-48, 48], [48, -48], [48, 48]];
   for (let g = 0; g < 4; g++) {
-    dash._setHGateGear(g);
-    assert.equal(map.get('shifterBall').style.transform, `translate(${expected[g].x}px, ${expected[g].y}px)`);
-    assert.equal(map.get('shifterShaft').style.transform, `rotate(${expected[g].angle}deg)`);
-  }
-
-  // Test RAF cubic ease-out interpolation for 2->3 (gear 1 -> gear 2) passes through (0, 0), never through gear 1 (-45,-45) or gear 4 (45,45)
-  const origRaf = globalThis.requestAnimationFrame;
-  const origCaf = globalThis.cancelAnimationFrame;
-  const origNow = performance.now;
-  let nowMs = 0;
-  const rafQueue = [];
-  globalThis.requestAnimationFrame = (cb) => {
-    rafQueue.push(cb);
-    return rafQueue.length;
-  };
-  globalThis.cancelAnimationFrame = () => {};
-  performance.now = () => nowMs;
-
-  try {
-    dash._setHGateGear(1);
-    while (rafQueue.length) {
-      nowMs += 220;
-      const cb = rafQueue.shift();
-      cb(nowMs);
-    }
-    assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, 45px)');
-
-    // Transition gear 1 -> 2 (2 -> 3 on H-gate)
-    const visited = [];
-    dash._setHGateGear(2);
-    // Midpoint where cubic ease = 0.5 -> t = 1 - cbrt(0.5) ≈ 0.2063 -> elapsed ≈ 45.39ms
-    nowMs += 220 * (1 - Math.cbrt(0.5));
-    if (rafQueue.length) {
-      const cb = rafQueue.shift();
-      cb(nowMs);
-      visited.push({
-        x: Number(map.get('shifterBall').getAttribute('data-x')),
-        y: Number(map.get('shifterBall').getAttribute('data-y')),
-        len: Number(map.get('shifterShaft').getAttribute('data-len')),
-      });
-    }
-    // Finish animation
-    while (rafQueue.length) {
-      nowMs += 220;
-      const cb = rafQueue.shift();
-      cb(nowMs);
-    }
-    assert.equal(visited[0].x, 0);
-    assert.equal(visited[0].y, 0);
-    assert.equal(visited[0].len, 0);
-    assert.equal(map.get('shifterBall').style.transform, 'translate(45px, -45px)');
-    assert.equal(map.get('shifterShaft').style.transform, 'rotate(45deg)');
-
-    // Reverse 3 -> 2 (gear 2 -> gear 1) also passes through (0, 0)
-    dash._setHGateGear(1);
-    nowMs += 220 * (1 - Math.cbrt(0.5));
-    if (rafQueue.length) {
-      rafQueue.shift()(nowMs);
-      assert.equal(Number(map.get('shifterBall').getAttribute('data-x')), 0);
-      assert.equal(Number(map.get('shifterBall').getAttribute('data-y')), 0);
-    }
-    while (rafQueue.length) {
-      nowMs += 220;
-      rafQueue.shift()(nowMs);
-    }
-    assert.equal(map.get('shifterBall').style.transform, 'translate(-45px, 45px)');
-
-    // Transition 1 -> 4 (gear 0 -> gear 3) passes through (0, 0)
-    dash._setHGateGear(0);
-    while (rafQueue.length) {
-      nowMs += 220;
-      rafQueue.shift()(nowMs);
-    }
-    dash._setHGateGear(3);
-    nowMs += 220 * (1 - Math.cbrt(0.5));
-    if (rafQueue.length) {
-      rafQueue.shift()(nowMs);
-      assert.equal(Number(map.get('shifterBall').getAttribute('data-x')), 0);
-      assert.equal(Number(map.get('shifterBall').getAttribute('data-y')), 0);
-    }
-    while (rafQueue.length) {
-      nowMs += 220;
-      rafQueue.shift()(nowMs);
-    }
-    assert.equal(map.get('shifterBall').style.transform, 'translate(45px, 45px)');
-    assert.equal(map.get('shifterShaft').style.transform, 'rotate(135deg)');
-  } finally {
-    globalThis.requestAnimationFrame = origRaf;
-    globalThis.cancelAnimationFrame = origCaf;
-    performance.now = origNow;
+    dash._setHGateGear(g); // no requestAnimationFrame in node: snaps
+    assert.equal(map.get('shifterBall').style.transform, `translate(${expected[g][0]}px, ${expected[g][1]}px)`);
   }
 });
+
+test('shifter route: same slot is direct, otherwise up to the crossbar, across, into the gear', () => {
+  assert.deepEqual(shifterRoute({ x: -48, y: -48 }, { x: -48, y: 48 }), [{ x: -48, y: -48 }, { x: -48, y: 48 }]);
+  assert.deepEqual(shifterRoute({ x: -48, y: 48 }, { x: 48, y: -48 }), [
+    { x: -48, y: 48 }, { x: -48, y: 0 }, { x: 48, y: 0 }, { x: 48, y: -48 },
+  ]);
+  assert.equal(shifterLength(shifterRoute({ x: -48, y: 48 }, { x: 48, y: -48 })), 48 + 96 + 48);
+  // end point clamps; trail ends at the knob
+  const route = shifterRoute({ x: -48, y: 48 }, { x: 48, y: -48 });
+  assert.deepEqual(shifterPointAt(route, 1e6), { x: 48, y: -48 });
+  const trail = shifterTrail(route, 60);
+  assert.deepEqual(trail[trail.length - 1], shifterPointAt(route, 60));
+});
+
+test('Dashboard H-gate 2->3 animation: knob moves only through the slots (no diagonal) while travelling', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  dash._setHGateGear(1); // gear 2 bottom-left, snapped
+  const raf = makeRafStub();
+  const restore = raf.install();
+  try {
+    dash._setHGateGear(2); // gear 3 top-right: crosses the crossbar
+    const travel = [];
+    raf.run((now) => {
+      const e = now - dash._shifterAnim?.start;
+      if (dash._shifterAnim && e < 300) travel.push({ x: Number(map.get('shifterBall').getAttribute('data-x')), y: Number(map.get('shifterBall').getAttribute('data-y')) });
+    });
+    assert.ok(travel.length > 5);
+    for (const p of travel) {
+      const onSlot = Math.abs(Math.abs(p.x) - 48) < 0.02; // inside a leg
+      const onCross = Math.abs(p.y) < 0.02;               // on the crossbar
+      assert.ok(onSlot || onCross, `off the slots at (${p.x}, ${p.y})`);
+    }
+    assert.equal(map.get('shifterBall').style.transform, 'translate(48px, -48px)');
+  } finally {
+    restore();
+  }
+});
+
+test('Dashboard H-gate: new number lights only at the end of the animation, old one dims at once', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const raf = makeRafStub();
+  const restore = raf.install();
+  try {
+    dash._setHGateGear(1, { manual: false });
+    assert.equal(map.get('mode0').classList.contains('active'), false, 'old gear dims at once');
+    assert.equal(map.get('mode1').classList.contains('active'), false, 'target not lit yet');
+    assert.equal(map.get('hGate').getAttribute('data-gear'), '1');
+    let litBeforeEnd = false;
+    raf.run((now) => {
+      if (dash._shifterAnim && now - dash._shifterAnim.start < 720 && map.get('mode1').classList.contains('active')) litBeforeEnd = true;
+    });
+    assert.equal(litBeforeEnd, false);
+    assert.equal(map.get('mode1').classList.contains('active'), true);
+    assert.equal(dash._shifterAnim, null);
+    assert.equal(map.get('shifterBall').style.transform, 'translate(-48px, 48px)');
+  } finally {
+    restore();
+  }
+});
+
+test('Dashboard H-gate: repeated telemetry for the same gear does not restart the animation', () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const raf = makeRafStub();
+  const restore = raf.install();
+  try {
+    dash._setHGateGear(2);
+    const start = dash._shifterAnim.start;
+    raf.clock.now += 100;
+    dash._setHGateGear(2);
+    dash._setHGateGear(2);
+    assert.equal(dash._shifterAnim.start, start, 'same start: no restart');
+    assert.equal(raf.queue.length, 1, 'still one frame queued');
+  } finally {
+    restore();
+  }
+});
+
+test('Dashboard H-gate: gate jolts only on a manual shift, bounce and flash run for all shifts', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const raf = makeRafStub();
+  const restore = raf.install();
+  const jolts = (fn) => {
+    const seen = [];
+    raf.run(() => seen.push(map.get('hGate').style.transform));
+    return seen.filter(Boolean);
+  };
+  try {
+    dash._setHGateGear(3); // auto shift from gear 1: animates
+    const autoJolts = jolts();
+    assert.equal(autoJolts.length, 0, 'auto shift: no jolt');
+    assert.equal(map.get('shiftLights').getAttribute('data-lit'), String(speedLights(3, 0)));
+
+    dash._setHGateGear(0, { manual: true });
+    const manualJolts = jolts();
+    assert.ok(manualJolts.includes('translateY(-2px)'), 'manual shift jolts up towards gear 1');
+    assert.equal(map.get('hGate').style.transform, '', 'jolt cleared at end');
+
+    // bounce + flash happen on auto shifts too: lights go to 7 (flashing) during the bounce
+    const lit = [];
+    dash._setHGateGear(2);
+    raf.run((now) => { if (dash._shifterAnim && now - dash._shifterAnim.start > 330) lit.push(map.get('shiftLights').getAttribute('data-lit')); });
+    assert.ok(lit.includes('7'), 'all lights lit during the bounce, auto shift too');
+    assert.equal(map.get('shiftLights').style.opacity, '', 'flash opacity reset after end');
+  } finally {
+    restore();
+  }
+});
+
+test('Dashboard H-gate: a telemetry retarget during a manual shift keeps its jolt', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  dash._setHGateGear(0); // snap to gear 1 (no rAF yet)
+  const raf = makeRafStub();
+  const restore = raf.install();
+  try {
+    dash._setHGateGear(3, { manual: true });
+    for (let i = 0; i < 3; i++) { raf.clock.now += 16; raf.queue.shift()(raf.clock.now); } // part way through the travel
+    dash._setHGateGear(1); // telemetry frame retargets (auto flag)
+    const seen = [];
+    raf.run(() => seen.push(map.get('hGate').style.transform));
+    assert.ok(seen.some((s) => s.startsWith('translateY(')), 'retargeted manual shift still jolts');
+    assert.equal(map.get('hGate').style.transform, '', 'jolt cleared at end');
+  } finally {
+    restore();
+  }
+});
+
+test('Dashboard shift lights: speed position inside the current gear range, demo or live', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  dash._setHGateGear(1);
+  dash._shiftSpeed = 7; // gear 2 range 5-9 km/h: 50 %, 3.5 -> 4 lights
+  dash._paintShiftLights();
+  assert.equal(map.get('shiftLights').getAttribute('data-lit'), '4');
+  dash._shiftSpeed = 9;
+  dash._paintShiftLights();
+  assert.equal(map.get('shiftLights').getAttribute('data-lit'), '7');
+});
+
+test('speedLights: gear ranges 0-5, 5-9, 9-14, 14-20 km/h, clamped', () => {
+  assert.equal(speedLights(0, 0), 0);
+  assert.equal(speedLights(0, 5), 7);
+  assert.equal(speedLights(1, 5), 0);
+  assert.equal(speedLights(1, 9), 7);
+  assert.equal(speedLights(2, 14), 7);
+  assert.equal(speedLights(2, 9), 0);
+  assert.equal(speedLights(3, 14), 0);
+  assert.equal(speedLights(3, 17), 4);
+  assert.equal(speedLights(3, 40), 7);
+  assert.equal(speedLights(1, -3), 0);
+});
+
+test('Dashboard H-gate: reduced motion jumps the knob, lights the number at once, speed lights still work', () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const raf = makeRafStub();
+  const restore = raf.install();
+  const savedMM = globalThis.matchMedia;
+  globalThis.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') });
+  try {
+    dash._shiftSpeed = 16; // gear 4 range 14-20 km/h
+    dash._setHGateGear(3, { manual: true });
+    assert.equal(raf.queue.length, 0, 'no animation frames');
+    assert.equal(map.get('mode3').classList.contains('active'), true);
+    assert.equal(map.get('shifterBall').style.transform, 'translate(48px, 48px)');
+    assert.equal(map.get('hGate').style.transform, '', 'no jolt');
+    assert.equal(map.get('shiftRing').getAttribute('opacity'), '0');
+    assert.equal(map.get('shiftLights').getAttribute('data-lit'), String(speedLights(3, 16)));
+  } finally {
+    globalThis.matchMedia = savedMM;
+    restore();
+  }
+});
+
 
 test('Dashboard telemetry sets #cruiseBtn active and #ebrakeBtn badge/active/braking', async () => {
   const { map, doc } = makeMockDomFromHtml();

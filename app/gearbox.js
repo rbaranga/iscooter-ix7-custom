@@ -16,7 +16,7 @@
 // Open shifting requires an active BLE connection + wake lock (set via
 // setConnectionState / setWakeLock); otherwise gear 0 is held.
 
-const DEFAULT_UP = [5.0, 9.0, 14.0];   // upshift from gear 0, 1, 2
+export const DEFAULT_UP = [5.0, 9.0, 14.0]; // upshift from gear 0, 1, 2
 const DEFAULT_DOWN = [3.5, 7.5, 10.5]; // always-on downshift points to gear 0, 1, 2 (indexed by from-1)
 const SLOW_HYST = 1.0;                 // while slowing: downshift at upshift point - this (km/h).
                                        // Must stay > 0.5: with less, cruising at the upshift point

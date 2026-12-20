@@ -837,18 +837,42 @@ body {
   pointer-events: none;
 }
 
+/* Slots: 26 px wide, centres at x = 64 and 160 (gate-relative) */
 .hLeg {
   position: absolute;
   top: 14px;
   bottom: 14px;
-  width: 28px;
-  border-radius: 14px;
+  width: 26px;
+  border-radius: 13px;
   background: #06090d;
   box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(170, 220, 240, 0.15);
 }
 
-.hLegLeft { left: 50px; }
-.hLegRight { right: 50px; }
+.hLeg::before,
+.hCross::before {
+  content: '';
+  position: absolute;
+  background: #2a3a46;
+}
+
+.hLeg::before {
+  left: 50%;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.hCross::before {
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.hLegLeft { left: 51px; }
+.hLegRight { right: 51px; }
 
 .hCross {
   position: absolute;
@@ -887,7 +911,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.2s ease, text-shadow 0.2s ease;
+  transition: color 0.2s ease, text-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .hGear0 { top: 4px; left: 0; }
@@ -898,6 +922,67 @@ body {
 .hGear.active {
   color: var(--tint);
   text-shadow: 0 0 16px rgba(var(--tintRgb), 0.8);
+  transform: scale(1.25);
+}
+
+/* Trail and ring, drawn in gate px (viewBox 224 x 152). Never take taps. */
+.shiftFx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.shiftTrailLine {
+  stroke: var(--tint);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(var(--tintRgb), 0.7));
+}
+
+#shiftRing {
+  fill: none;
+  stroke: var(--tint);
+  stroke-width: 2;
+}
+
+/* Shift lights: 7 dots between the slots. First 5 tint, last 2 amber. data-lit = how many are on. */
+.shiftLights {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.shiftLights i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1d2d39;
+}
+
+.shiftLights i:nth-child(-n+5) { --c: var(--tint); }
+.shiftLights i:nth-child(n+6) { --c: var(--amber); }
+
+.shiftLights[data-lit="1"] i:nth-child(-n+1),
+.shiftLights[data-lit="2"] i:nth-child(-n+2),
+.shiftLights[data-lit="3"] i:nth-child(-n+3),
+.shiftLights[data-lit="4"] i:nth-child(-n+4),
+.shiftLights[data-lit="5"] i:nth-child(-n+5),
+.shiftLights[data-lit="6"] i:nth-child(-n+6),
+.shiftLights[data-lit="7"] i:nth-child(-n+7) {
+  background: var(--c);
+  box-shadow: 0 0 6px var(--c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hGear { transition: none; } /* number lights at once */
 }
 
 .shifterKnob {
@@ -909,28 +994,34 @@ body {
   pointer-events: none;
 }
 
-.shifterShaft {
-  position: absolute;
-  left: -5px;
-  bottom: 0;
-  width: 10px;
-  height: 64px;
-  border-radius: 5px;
-  background: linear-gradient(90deg, #1b2228 0%, #83919c 45%, #1c242b 100%);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.8);
-  transform-origin: 50% 100%;
-}
-
+/* Flat disc knob: dark fill, tint ring, small H glyph */
 .shifterBall {
   position: absolute;
   left: 0;
   top: 0;
   width: 34px;
   height: 34px;
+  box-sizing: border-box;
   margin: -17px 0 0 -17px;
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%, #9aa8b3, #2b353d 48%, #0c1014 100%);
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.45);
+  border: 2px solid var(--tint);
+  background: #151b20;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.8);
+}
+
+.shifterBall::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  background:
+    linear-gradient(var(--tint), var(--tint)) left / 2px 100% no-repeat,
+    linear-gradient(var(--tint), var(--tint)) right / 2px 100% no-repeat,
+    linear-gradient(var(--tint), var(--tint)) center / 100% 2px no-repeat;
+  opacity: 0.8;
 }
 
 /* Bottom row of Gearbox Card */

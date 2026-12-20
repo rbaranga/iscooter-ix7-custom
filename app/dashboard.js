@@ -12,7 +12,7 @@ import { saveLastSeen, loadLastSeen, lastSeenFromFix, mapLink, LAST_SEEN_MAX_AGE
 import { rideHistoryEnabled, setRideHistoryEnabled, autoLightEnabled, setAutoLightEnabled, loadAutoLightDay, saveAutoLightDay } from './prefs.js';
 import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
-import { Gearbox } from './gearbox.js';
+import { Gearbox, DEFAULT_UP } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
@@ -31,13 +31,75 @@ export function flowRate(flow, powerW, decelKmhS) {
   return Math.round((0.5 + 2 * Math.min(1, x)) * 10) / 10;
 }
 
+// Knob rest points, relative to the gate centre. Legs at x = +-48, crossbar at y = 0, gears at y = +-48.
 const H_GATE_COORDS = [
-  { x: -45, y: -45 }, // 0: Gear 1 (top-left)
-  { x: -45, y: 45 },  // 1: Gear 2 (bottom-left)
-  { x: 45, y: -45 },  // 2: Gear 3 (top-right)
-  { x: 45, y: 45 },   // 3: Gear 4 (bottom-right)
+  { x: -48, y: -48 }, // 0: Gear 1 (top-left)
+  { x: -48, y: 48 },  // 1: Gear 2 (bottom-left)
+  { x: 48, y: -48 },  // 2: Gear 3 (top-right)
+  { x: 48, y: 48 },   // 3: Gear 4 (bottom-right)
 ];
-const SHIFTER_ANIM_MS = 220;
+const GATE_CX = 112;          // gate centre in px (224 x 152)
+const GATE_CY = 76;
+const SHIFT_TRAVEL_MS = 300;  // knob moves through the slots
+const SHIFT_BOUNCE_MS = 420;  // knob bounces in the gear, flash and ring
+const SHIFT_TOTAL_MS = SHIFT_TRAVEL_MS + SHIFT_BOUNCE_MS;
+const SHIFT_LIGHTS = 7;
+
+// Knob route through the H-gate: same slot = direct; otherwise up/down to the crossbar, across, into the gear.
+// Every segment is vertical or horizontal (no diagonal).
+export function shifterRoute(from, to) {
+  if (Math.abs(from.x - to.x) < 0.5) return [from, to];
+  return [from, { x: from.x, y: 0 }, { x: to.x, y: 0 }, to];
+}
+
+// Point after `dist` px along the route (clamped to its end).
+export function shifterPointAt(route, dist) {
+  let rem = dist;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1];
+    const b = route[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len > 0 && rem <= len) {
+      const k = rem / len;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    }
+    rem -= len;
+  }
+  return { ...route[route.length - 1] };
+}
+
+export function shifterLength(route) {
+  let total = 0;
+  for (let i = 1; i < route.length; i++) total += Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
+  return total;
+}
+
+// Points of the route travelled so far (trail), ending at the knob.
+export function shifterTrail(route, dist) {
+  const pts = [route[0]];
+  let rem = dist;
+  for (let i = 1; i < route.length; i++) {
+    const len = Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
+    if (rem < len) break;
+    pts.push(route[i]);
+    rem -= len;
+  }
+  pts.push(shifterPointAt(route, dist));
+  return pts;
+}
+
+const TOP_KMH = 20;            // gear 3 cap; the controller never goes faster (tested with a limit of 60)
+
+// Lit shift lights for a speed inside the gear's auto-shift range: gear 1 0-5, gear 2 5-9, gear 3 9-14, gear 4 14-20 km/h.
+export function speedLights(gear, speedKmh) {
+  const g = Math.max(0, Math.min(3, gear));
+  const lo = g === 0 ? 0 : DEFAULT_UP[g - 1];
+  const hi = g < 3 ? DEFAULT_UP[g] : TOP_KMH;
+  const f = Math.max(0, Math.min(1, (speedKmh - lo) / (hi - lo)));
+  return Math.round(f * SHIFT_LIGHTS);
+}
+
+const reduceMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;
 // Idle readings from the real scooter are about 0.1 A / 5 W, so "throttle" needs clearly more.
 const THROTTLE_W = 20;
 const THROTTLE_A = 0.5;
@@ -69,7 +131,6 @@ function storeOrNull() {
 }
 const GATE_H = 152;           // natural height of the H-gate in px (see .hGate)
 const ACC_FULL_KMH_S = 5;      // acceleration indicator: full scale
-const TOP_KMH = 20;            // gear 3 cap; the controller never goes faster (tested with a limit of 60)
 
 function fmtVer(v) {
   return `${v >>> 5}.${String(v & 0x1f).padStart(2, '0')}`;
@@ -102,6 +163,8 @@ export class Dashboard {
     this._shifterPos = null;
     this._shifterTargetGear = null;
     this._shifterRaf = null;
+    this._shifterAnim = null; // running gear-change animation: { route, total, start, gear, manual }
+    this._shiftSpeed = 0;     // last speed (km/h) for the speed-position shift lights
     this._promptFn = promptFn || (typeof globalThis.prompt === 'function' ? globalThis.prompt.bind(globalThis) : null);
 
     // Bound handlers
@@ -628,7 +691,9 @@ export class Dashboard {
       r[`gearTile${i}`]?.classList?.toggle('active', i === shownGear);
     });
 
+    this._shiftSpeed = Number(t.speed) || 0; // km/h
     this._setHGateGear(shownGear);
+    this._paintShiftLights();
     this._updateModeBadge();
     this._updateDrivePills();
     this._updateTopButtons(!!t.brake);
@@ -763,76 +828,140 @@ export class Dashboard {
     }
   }
 
-  _setHGateGear(gear) {
+  // gear: the gear to show. manual: true only for a tap on a gear number (adds the gate jolt).
+  // The new number lights only when the animation ends; the old one goes dim at once.
+  _setHGateGear(gear, { manual = false } = {}) {
     const r = this._refs;
     const g = Math.max(0, Math.min(3, Math.trunc(gear || 0)));
     if (r.hGate && typeof r.hGate.setAttribute === 'function') {
       r.hGate.setAttribute('data-gear', String(g));
     }
-    for (const idx of [0, 1, 2, 3]) {
-      const btn = r[`mode${idx}`];
-      if (btn && btn.classList) {
-        btn.classList.toggle('active', idx === g);
-      }
-    }
 
-    if (this._shifterTargetGear === g && this._shifterPos !== null) return;
+    if (this._shifterTargetGear === g && this._shifterPos !== null) return; // same gear: no restart
     this._shifterTargetGear = g;
 
     if (this._shifterRaf !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this._shifterRaf);
-      this._shifterRaf = null;
     }
+    this._shifterRaf = null;
+    // A retarget during a manual shift keeps the jolt: the tap still gets its one jolt.
+    const carryManual = this._shifterAnim?.manual === true;
+    this._shifterAnim = null;
 
-    const { x: tx, y: ty } = H_GATE_COORDS[g];
-    if (!this._shifterPos || typeof requestAnimationFrame !== 'function') {
-      this._shifterPos = { x: tx, y: ty };
-      this._applyShifterPos(tx, ty);
+    const target = H_GATE_COORDS[g];
+    if (!this._shifterPos || typeof requestAnimationFrame !== 'function' || reduceMotion()) {
+      this._shifterPos = { x: target.x, y: target.y };
+      this._applyShifterPos(target.x, target.y);
+      this._endShift(g);
       return;
     }
 
-    const startX = this._shifterPos.x;
-    const startY = this._shifterPos.y;
     const nowFn = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
       ? performance.now()
       : Date.now());
-    const startTime = nowFn();
+    const route = shifterRoute(this._shifterPos, target);
+    const anim = { route, total: shifterLength(route), start: nowFn(), gear: g, manual: !!manual || carryManual };
+    this._shifterAnim = anim;
+    this._clearActiveGear(); // previous number dims at once
 
     const step = () => {
-      const t = Math.min(1, Math.max(0, (nowFn() - startTime) / SHIFTER_ANIM_MS));
-      const ease = 1 - Math.pow(1 - t, 3);
-      const x = startX + (tx - startX) * ease;
-      const y = startY + (ty - startY) * ease;
-      this._shifterPos = { x, y };
-      this._applyShifterPos(x, y);
-      if (t < 1) {
-        this._shifterRaf = requestAnimationFrame(step);
-      } else {
-        this._shifterRaf = null;
+      if (this._shifterAnim !== anim) return; // retargeted or cancelled
+      const e = nowFn() - anim.start;
+      if (e >= SHIFT_TOTAL_MS) {
+        this._endShift(g);
+        return;
       }
+      if (e < SHIFT_TRAVEL_MS) {
+        // 0-300 ms: knob through the slots, trail follows, lights sweep left to right
+        const t = Math.max(0, e / SHIFT_TRAVEL_MS);
+        const u = t * t * (3 - 2 * t);
+        const dist = u * anim.total;
+        const pos = shifterPointAt(route, dist);
+        this._shifterPos = pos;
+        this._applyShifterPos(pos.x, pos.y);
+        this._drawShiftFx(shifterTrail(route, dist), 1, null);
+        this._setShiftLights(Math.ceil(Math.min(1, t) * SHIFT_LIGHTS), '');
+      } else {
+        // 300-720 ms: bounce in the gear, all lights flash, ring spreads and fades, gate jolts (manual only)
+        const a = Math.max(0, Math.min(1, (e - SHIFT_TRAVEL_MS) / SHIFT_BOUNCE_MS));
+        const dir = target.y < 0 ? -1 : 1; // away from the gate centre
+        const pos = { x: target.x, y: target.y + dir * Math.sin(a * 3 * Math.PI) * (1 - a) * 6 };
+        this._shifterPos = pos;
+        this._applyShifterPos(pos.x, pos.y);
+        this._drawShiftFx(route, 1 - a, { x: pos.x, y: pos.y, r: 18 + a * 18, o: 1 - a });
+        const flash = Math.floor(a * 6) % 2 === 0 ? '1' : '0.3';
+        this._setShiftLights(SHIFT_LIGHTS, flash);
+        const jolt = anim.manual && a > 0 && a < 0.2 ? `translateY(${dir * 2}px)` : '';
+        if (r.hGate?.style) r.hGate.style.transform = jolt;
+      }
+      this._shifterRaf = requestAnimationFrame(step);
     };
     this._shifterRaf = requestAnimationFrame(step);
+  }
+
+  // Animation finished (or none ran): light the target number, clear the effects, show the speed lights.
+  _endShift(g) {
+    const r = this._refs;
+    this._shifterAnim = null;
+    this._shifterRaf = null;
+    this._shifterPos = { x: H_GATE_COORDS[g].x, y: H_GATE_COORDS[g].y };
+    this._applyShifterPos(this._shifterPos.x, this._shifterPos.y);
+    this._drawShiftFx(null, 0, null);
+    if (r.hGate?.style) r.hGate.style.transform = '';
+    this._setActiveGear(g);
+    this._paintShiftLights();
+  }
+
+  _setActiveGear(g) {
+    const r = this._refs;
+    for (const idx of [0, 1, 2, 3]) {
+      const btn = r[`mode${idx}`];
+      if (btn && btn.classList) btn.classList.toggle('active', idx === g);
+    }
+  }
+
+  _clearActiveGear() {
+    this._setActiveGear(-1);
+  }
+
+  // Speed position inside the current gear's auto-shift range. Skipped while an animation owns the lights.
+  _paintShiftLights() {
+    if (this._shifterAnim) return;
+    this._setShiftLights(speedLights(this._shifterTargetGear ?? 0, this._shiftSpeed), '');
+  }
+
+  _setShiftLights(count, opacity) {
+    const el = this._refs.shiftLights;
+    if (!el) return;
+    el.setAttribute?.('data-lit', String(count));
+    if (el.style) el.style.opacity = opacity;
+  }
+
+  // Trail (points in gate px) and ring; null points and 0 opacity hide them.
+  _drawShiftFx(route, trailOpacity, ring) {
+    const r = this._refs;
+    const fmt = (n) => Number(n.toFixed(2));
+    if (r.shiftTrailLine) {
+      const pts = route ? route.map((p) => `${fmt(GATE_CX + p.x)},${fmt(GATE_CY + p.y)}`).join(' ') : '';
+      r.shiftTrailLine.setAttribute?.('points', pts);
+      r.shiftTrailLine.setAttribute?.('opacity', String(trailOpacity));
+    }
+    if (r.shiftRing) {
+      r.shiftRing.setAttribute?.('cx', String(fmt(GATE_CX + (ring ? ring.x : 0))));
+      r.shiftRing.setAttribute?.('cy', String(fmt(GATE_CY + (ring ? ring.y : 0))));
+      r.shiftRing.setAttribute?.('r', String(fmt(ring ? ring.r : 18)));
+      r.shiftRing.setAttribute?.('opacity', String(ring ? ring.o : 0));
+    }
   }
 
   _applyShifterPos(x, y) {
     const r = this._refs;
     const ball = r.shifterBall || r.shifterKnob?.querySelector?.('.shifterBall') || this.el?.querySelector?.('.shifterBall');
-    const shaft = r.shifterShaft || r.shifterKnob?.querySelector?.('.shifterShaft') || this.el?.querySelector?.('.shifterShaft');
-    const len = Math.hypot(x, y);
-    const angleDeg = len > 0.01 ? (Math.atan2(x, -y) * 180) / Math.PI : 0;
     const fmt = (n) => Number(n.toFixed(2));
     if (ball) {
       if (ball.style) ball.style.transform = `translate(${fmt(x)}px, ${fmt(y)}px)`;
       ball.setAttribute?.('data-x', String(fmt(x)));
       ball.setAttribute?.('data-y', String(fmt(y)));
-    }
-    if (shaft) {
-      if (shaft.style) {
-        shaft.style.transform = `rotate(${fmt(angleDeg)}deg)`;
-        shaft.style.height = `${fmt(len)}px`;
-      }
-      shaft.setAttribute?.('data-angle', String(fmt(angleDeg)));
-      shaft.setAttribute?.('data-len', String(fmt(len)));
     }
   }
 
@@ -939,7 +1068,7 @@ export class Dashboard {
       'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
       'demoPad', 'infoPanel',
-      'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
+      'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
       'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
@@ -1053,7 +1182,7 @@ export class Dashboard {
             this.simulator.setGear(g);
           }
           this._hold('gear', g);
-          this._setHGateGear(g);
+          this._setHGateGear(g, { manual: true });
           this._updateModeBadge();
           this._savePref({ auto: false, gear: g });
           this._sendControl(controls.setRidingMode(g));
