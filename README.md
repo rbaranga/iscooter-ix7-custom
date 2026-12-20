@@ -81,6 +81,9 @@ On phones in landscape the speedometer and battery sit on the left, the gearbox 
 
 - **Ride (phone sensors):** GPS distance and climb, scooter speed stats, accelerometer smoothness and "kicks"
   (a jerk spike within 1.5 s after a gear shift is logged to the debug log as `[ride] shift kick`).
+- **Record raw motion:** every accelerometer sample with speed and gear (`t` in ms since 1970; `gear` 0-3), gyroscope
+  (`rot*`, deg/s) and GPS speed (km/h) and heading, saved as
+  `ix7-motion-*.csv` when you stop. Memory only, so save before a reload.
 - **Alerts:** *Alarm alert* makes the phone vibrate, sound a siren and notify when the scooter alarm goes
   off (phone movement plays no part). The scooter sends no alarm bit; the app detects "locked, wheel held, but 0x21 shows power/current > 0" in 2 frames within 5 s.
   *Test alert* checks the channels. Works only while the app is open.

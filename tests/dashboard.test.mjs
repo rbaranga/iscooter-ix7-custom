@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { Dashboard } from '../app/dashboard.js';
 import { Simulator } from '../app/simulator.js';
 import { Ble } from '../app/ble.js';
-import { buildFrame } from '../app/crc.js';
+import { buildFrame, parseFrame } from '../app/crc.js';
 import { wakeLock } from '../app/wake-lock.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -876,7 +876,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v31'"));
+  assert.ok(sw.includes("'ix7pro-de-v32'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1130,4 +1130,73 @@ test('Dashboard: battery % for the range ignores load sag (highest of the last 6
     now += 5000; assert.equal(dash._socSteady(78), 93);
     now += 70000; assert.equal(dash._socSteady(78), 78, 'old readings expire after 60 s');
   } finally { Date.now = realNow; }
+});
+
+test('Dashboard takes the wake lock again when the page becomes visible', async () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { wakeLock: { async request() { return { addEventListener() {}, async release() {} }; } } },
+  });
+  try {
+    dash.ble = { connected: true };
+    wakeLock.active = false; // the browser releases it when the page is hidden
+    await dash._onVisible();
+    assert.equal(wakeLock.active, true);
+    assert.equal(dash.gearbox.wakeLock, true);
+
+    await wakeLock.release();
+    dash.ble = { connected: false };
+    await dash._onVisible();
+    assert.equal(wakeLock.active, false, 'not connected: screen may sleep');
+  } finally {
+    await wakeLock.release();
+    Object.defineProperty(globalThis, 'navigator', nav);
+  }
+});
+
+test('Dashboard ends engaged cruise when the unit is switched on the scooter', () => {
+  const { doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const sent = [];
+  dash._sendControl = (c) => sent.push(c);
+  const rx = (status, unit) => dash._onFrame(parseFrame(buildFrame(0x20, 0x03, new Uint8Array([
+    0, status, 0, 80, 200, 0, 0, 20, 0, 0, 0x03 | (unit << 3), 0xc0, 0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+  ]))));
+  const cruiseOff = () => sent.filter((c) => c.cmd === 0x38).length;
+
+  rx(0x00, 0);
+  rx(0x00, 1); // unit switch without engaged cruise: nothing to end
+  rx(0x40, 1); // cruise engaged
+  assert.equal(cruiseOff(), 0);
+  rx(0x40, 0); // rider presses the unit switch
+  assert.equal(cruiseOff(), 1);
+  assert.equal(dash.cruiseOn, false);
+  rx(0x40, 0);
+  assert.equal(cruiseOff(), 1, 'sent once per switch');
+});
+
+test('Dashboard raw motion button records, then downloads on the second tap', async () => {
+  const { map, doc } = makeMockDomFromHtml();
+  const dash = new Dashboard({ el: doc });
+  dash.init();
+  const saved = [];
+  dash._saveFile = (name, text) => saved.push({ name, text });
+  const btn = map.get('rawMotionBtn');
+
+  await btn.dispatch('click');
+  assert.equal(dash.ride.active, true, 'sensors must be on');
+  dash.ride.stats.addMotion(1, 2, 3, 1000);
+  await btn.dispatch('click');
+
+  assert.equal(saved.length, 1);
+  assert.match(saved[0].name, /^ix7-motion-.*\.csv$/);
+  assert.ok(saved[0].text.includes('\n1000,1,2,3,'));
+  assert.equal(dash.ride.stats.raw, null);
+  assert.equal(btn.textContent, 'Record raw motion: off');
+  dash.ride.stop();
 });

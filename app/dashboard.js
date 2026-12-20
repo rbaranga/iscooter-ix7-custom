@@ -247,6 +247,7 @@ export class Dashboard {
     this.gearbox.setWakeLock(wakeLock.active);
     this._restorePending = true;
     this._restoreSince = null;
+    this._scooterUnit = undefined; // no "unit switched" across a reconnect
     this._ambientC = undefined; // re-read the motor temperature on each connect
     this._setStatus('Connected', 'connected');
   }
@@ -302,7 +303,10 @@ export class Dashboard {
     }
     if (!this._spdPrev || tNow - this._spdPrev.t >= 300) this._spdPrev = { v: telemetry.speed, t: tNow };
 
-    if (this.ride && this.ride.active && !this.demoMode) this.ride.stats.addSpeed(telemetry.speed, Date.now());
+    if (this.ride && this.ride.active && !this.demoMode) {
+      this.ride.stats.gear = telemetry.speedMode;
+      this.ride.stats.addSpeed(telemetry.speed, Date.now());
+    }
     if (!this.demoMode) this._checkAlarm(telemetry, extended);
     this._watchFrameBytes();
     this.locked = telemetry.locked;
@@ -311,6 +315,10 @@ export class Dashboard {
     this.braking = !!telemetry.brake;
     if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
     if (!this._unitUserSet) this.unit = telemetry.unit;
+    // The scooter's own km/h <-> mph switch ends cruise control too, like the app's unit button.
+    const unitSwitched = this._scooterUnit !== undefined && telemetry.unit !== this._scooterUnit;
+    this._scooterUnit = telemetry.unit;
+    if (unitSwitched && telemetry.cruisingStatus && this.cruiseOn) this._endCruise();
 
     if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
 
@@ -562,14 +570,24 @@ export class Dashboard {
     this.unit = this.unit === 0 ? 1 : 0;
     this._unitUserSet = true;
     this._sendControl(controls.unit(this.unit));
-    if (this.cruiseOn) {
-      this.cruiseOn = false;
-      this._hold('cruise', false);
-      if (this.demoMode && this.simulator) this.simulator.setCruise(false);
-      this._savePref({ cruise: false });
-      this._sendControl(controls.cruise(false));
-    }
+    if (this.cruiseOn) this._endCruise();
     if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
+  }
+
+  _endCruise() {
+    this.cruiseOn = false;
+    this._hold('cruise', false);
+    if (this.demoMode && this.simulator) this.simulator.setCruise(false);
+    this._savePref({ cruise: false });
+    this._sendControl(controls.cruise(false));
+  }
+
+  // The browser releases the screen wake lock when the page is hidden, and auto shift needs it.
+  async _onVisible() {
+    if (!this.ble || !this.ble.connected) return;
+    await wakeLock.acquire();
+    this.gearbox.setWakeLock(wakeLock.active);
+    this._updateModeUI();
   }
 
   _unitInfo() {
@@ -785,7 +803,7 @@ export class Dashboard {
       'hGate', 'shifterKnob', 'shifterShaft', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'rideCsvBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1086,6 +1104,7 @@ export class Dashboard {
         if (now - (this._rideDrawn || 0) < 1000) return;
         this._rideDrawn = now;
         this._renderRide();
+        syncRaw();
         const sk = this.ride.stats.shiftKicks;
         while (kicksLogged < sk.length) {
           const k = sk[kicksLogged++];
@@ -1105,6 +1124,28 @@ export class Dashboard {
       sync();
     };
     if (r.rideToggleBtn) r.rideToggleBtn.addEventListener('click', () => setOn(!this.ride.active));
+    // Raw accelerometer capture to tune the smoothness filter: tap to start, tap again to stop and save.
+    const syncRaw = () => {
+      if (!r.rawMotionBtn) return;
+      const raw = this.ride.stats.raw;
+      r.rawMotionBtn.textContent = raw ? `Stop and save raw motion (${raw.length})` : 'Record raw motion: off';
+      r.rawMotionBtn.setAttribute?.('aria-pressed', String(!!raw));
+      r.rawMotionBtn.classList?.toggle('active', !!raw);
+    };
+    if (r.rawMotionBtn) r.rawMotionBtn.addEventListener('click', () => {
+      const st = this.ride.stats;
+      if (!st.raw) {
+        st.raw = [];
+        setOn(true);
+      } else {
+        if (st.raw.length) this._saveFile(`ix7-motion-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`, st.rawCsv());
+        else this._setStatus('No motion samples', 'warn');
+        st.raw = null;
+      }
+      debugLog.log('ride', `raw motion ${st.raw ? 'started' : 'stopped'}`);
+      syncRaw();
+    });
+    syncRaw();
     if (r.rideResetBtn) r.rideResetBtn.addEventListener('click', () => {
       this.ride.stats.reset(); kicksLogged = 0; this._renderRide();
       try { localStorage.removeItem('ix7.ride.samples'); } catch { /* ignore */ }
@@ -1122,9 +1163,13 @@ export class Dashboard {
     this.ride.stats.samples.length && localStorage.setItem?.('ix7.ride.samples', JSON.stringify(this.ride.stats.samples));
     const csv = this.ride.stats.toCsv();
     if (!csv || typeof document === 'undefined' || typeof Blob === 'undefined') { this._setStatus('No ride samples yet', 'warn'); return; }
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    this._saveFile(`ix7-ride-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`, csv);
+  }
+
+  _saveFile(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
     const a = document.createElement('a');
-    a.href = url; a.download = `ix7-ride-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+    a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -1288,6 +1333,7 @@ export class Dashboard {
       document.addEventListener('visibilitychange', () => {
         debugLog.log('page', `visibility ${document.visibilityState}`, { wakeLock: wakeLock.active });
         if (document.visibilityState === 'hidden') debugLog.flush();
+        else this._onVisible();
       });
     }
     if (typeof window !== 'undefined' && window.addEventListener) {

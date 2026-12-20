@@ -13,6 +13,7 @@ const STEADY_ACC = 0.3;        // m/s^2: below this the ride is steady (baseline
 const STEADY_MIN_KMH = 12;
 const JERK_REF = 4;            // m/s^3 forward-jerk RMS that scores 37 (100/e); calibrate with real rides
 const KICK_WINDOW_MS = 1500;   // look for the kick this long after a gear shift
+const RAW_MAX = 200000;        // raw motion rows kept in memory (~55 min at 60 Hz)
 
 export function haversine(lat1, lon1, lat2, lon2) {
   const rad = (d) => (d * Math.PI) / 180;
@@ -23,7 +24,11 @@ export function haversine(lat1, lon1, lat2, lon2) {
 }
 
 export class RideStats {
-  constructor() { this.reset(); }
+  constructor() {
+    this.raw = null;  // raw accelerometer rows while recording; not cleared by reset()
+    this.gear = '';   // scooter gear, set by the dashboard, for the raw rows
+    this.reset();
+  }
 
   reset() {
     this.distanceM = 0;
@@ -41,6 +46,8 @@ export class RideStats {
     this._rms = { all: { f: 0, v: 0, n: 0 }, steady: { f: 0, v: 0, n: 0 }, win: { f: 0, v: 0, n: 0, af: 0, av: 0 } };
     this.shiftKicks = [];  // { t, from, to, drive, peak }
     this._fix = null;
+    this._gps = null;    // { speed (km/h), heading } of the latest accepted fix, for the raw rows
+    this.rot = null;     // latest gyroscope reading, for the raw rows
     this._altRef = null;
     this._spd = null;
     this._lp = null;       // low-passed forward / vertical acceleration
@@ -50,9 +57,10 @@ export class RideStats {
   }
 
   // GPS fix: { lat, lon, alt, accuracy, t (ms) }
-  addFix({ lat, lon, alt, accuracy, t }) {
+  addFix({ lat, lon, alt, accuracy, speed, heading, t }) {
     if (accuracy !== undefined && accuracy > MAX_ACC_M) return;
     if (this.startedAt === null) this.startedAt = t;
+    this._gps = { speed: typeof speed === 'number' ? Number((speed * 3.6).toFixed(1)) : '', heading: heading ?? '' };
     this._lastAcc = accuracy; this._lastAlt = typeof alt === 'number' ? alt : this._lastAlt;
     const prev = this._fix;
     if (prev) {
@@ -102,6 +110,8 @@ export class RideStats {
   //   forward  = the horizontal direction that moves with the scooter's own acceleration (smooth riding
   //              should keep it quiet; a shift kick shows up here).
   addMotion(ax, ay, az, t, gx = 0, gy = 0, gz = 9.81) {
+    if (this.raw && this.raw.length < RAW_MAX) this.raw.push([t, ax, ay, az, gx, gy, gz, this._spd ? this._spd.v : '', this.gear,
+      this.rot?.alpha ?? '', this.rot?.beta ?? '', this.rot?.gamma ?? '', this._gps?.speed ?? '', this._gps?.heading ?? '']);
     const gl = Math.hypot(gx, gy, gz) || 1;
     const ux = gx / gl; const uy = gy / gl; const uz = gz / gl;
     const vert = ax * ux + ay * uy + az * uz;
@@ -176,6 +186,10 @@ export class RideStats {
     return [cols.join(','), ...this.samples.map((s) => cols.map((c) => s[c]).join(','))].join('\n') + '\n';
   }
 
+  rawCsv() {
+    return ['t,ax,ay,az,gx,gy,gz,speed,gear,rotAlpha,rotBeta,rotGamma,gpsSpeed,gpsHeading', ...(this.raw || []).map((r) => r.join(','))].join('\n') + '\n';
+  }
+
   // 0..100, higher = smoother: forward-jerk RMS while riding (JERK_REF m/s^3 scores 37)
   get smoothness() {
     const f = this.fwdRms;
@@ -215,6 +229,7 @@ export class RideRecorder {
       if (a && a.x !== null) {
         // gravity = with-gravity minus without (device frame)
         const gx = ag && ag.x !== null ? ag.x - a.x : 0; const gy = ag && ag.y !== null ? ag.y - a.y : 0; const gz = ag && ag.z !== null ? ag.z - a.z : 9.81;
+        this.stats.rot = e.rotationRate;
         this.stats.addMotion(a.x, a.y, a.z, Date.now(), gx, gy, gz);
       }
       if (this.onUpdate) this.onUpdate();
@@ -232,7 +247,7 @@ export class RideRecorder {
     if (this.supported) {
       this._watch = navigator.geolocation.watchPosition(
         (p) => {
-          this.stats.addFix({ lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, accuracy: p.coords.accuracy, t: p.timestamp || Date.now() });
+          this.stats.addFix({ lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, accuracy: p.coords.accuracy, speed: p.coords.speed, heading: p.coords.heading, t: p.timestamp || Date.now() });
           if (this.onUpdate) this.onUpdate();
         },
         () => { /* permission denied or no fix: motion stats still work */ },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RideStats, haversine } from '../app/ride.js';
+import { RideStats, RideRecorder, haversine } from '../app/ride.js';
 
 test('haversine: 0.001 deg latitude is about 111 m', () => {
   const d = haversine(48, 11, 48.001, 11);
@@ -87,4 +87,26 @@ test('addSample and toCsv give one row per second with GPS and motion columns', 
   assert.equal(csv.length, 2);
   assert.match(csv[0], /^t,speed,gear,lat,lon,alt,gpsAcc,accFwd,accVert,jerkFwd,jerkVert$/);
   assert.match(csv[1], /,12.3,3,48,11,500,4,/);
+});
+
+test('raw motion recording keeps every accelerometer sample and survives a ride reset', () => {
+  const s = new RideStats();
+  s.addMotion(1, 2, 3, 1000);
+  assert.equal(s.raw, null, 'off by default');
+  s.raw = [];
+  s.gear = 2;
+  s.addSpeed(15, 1000);
+  s.addMotion(1, 2, 3, 1016, 0, 0, 9.81);
+  s.addMotion(4, 5, 6, 1033, 0, 0, 9.81);
+  s.reset();
+  assert.equal(s.raw.length, 2);
+  assert.equal(s.rawCsv(), 't,ax,ay,az,gx,gy,gz,speed,gear,rotAlpha,rotBeta,rotGamma,gpsSpeed,gpsHeading\n1016,1,2,3,0,0,9.81,15,2,,,,,\n1033,4,5,6,0,0,9.81,15,2,,,,,\n');
+});
+
+test('raw motion rows carry gyroscope and GPS speed (km/h) and heading', () => {
+  const rec = new RideRecorder(new RideStats());
+  rec.stats.raw = [];
+  rec.stats.addFix({ lat: 48, lon: 11, accuracy: 5, speed: 5, heading: 90, t: 0 });
+  rec._onMotion({ acceleration: { x: 1, y: 2, z: 3 }, accelerationIncludingGravity: { x: 1, y: 2, z: 12 }, rotationRate: { alpha: 4, beta: 5, gamma: 6 } });
+  assert.deepEqual(rec.stats.raw[0].slice(9), [4, 5, 6, 18, 90]);
 });
