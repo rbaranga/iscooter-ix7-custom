@@ -42,7 +42,7 @@ body {
   --border: rgba(var(--tintRgb), 0.28); /* declared here so it follows 2WD */
   width: 100%;
   max-width: 460px;
-  min-height: 100dvh;
+  min-height: var(--appH, 100dvh);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -52,7 +52,7 @@ body {
 
 .connectView {
   flex: 1;
-  min-height: 100dvh;
+  min-height: var(--appH, 100dvh);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1151,7 +1151,7 @@ body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: var(--appH, 100dvh);
 }
 
 .wrap {

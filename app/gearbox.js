@@ -72,6 +72,9 @@ export class Gearbox {
     this.gear = Math.max(0, Math.min(3, Math.trunc(gear)));
     this.lastShift = now;
     this.lastDir = 0;
+    this._prev = null; // the speed trend before is not the rider's: the gear forced it, or GPS replaced the scooter speed
+    this._decel = 0;
+    this._overSince = null;
   }
   setGear(gear) {
     this.mode = 'Closed';

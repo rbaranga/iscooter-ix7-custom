@@ -20,11 +20,17 @@ test('pull: counts each complete run once', () => {
   assert.deepEqual(run([pull], v(4, 12, 11.7, 19)), [1], 'sensor noise');
 });
 
-test('pull: wrong gear, drive, mode, cruise, brake or a telemetry gap does not count', () => {
-  for (const wrong of [{ gear: 3 }, { drive: '1wd' }, { mode: 'auto' }, { cruising: true }, { brake: true }]) {
+test('pull: wrong gear, drive, mode, brake or a telemetry gap does not count', () => {
+  for (const wrong of [{ gear: 3 }, { drive: '1wd' }, { mode: 'auto' }, { brake: true }]) {
     assert.deepEqual(run([pull], [{ speed: 4 }, { speed: 10, ...wrong }, { speed: 19 }]), [0], JSON.stringify(wrong));
   }
   assert.deepEqual(run([pull], [{ speed: 4, t: 0 }, { speed: 10, t: 700 }, { speed: 19, t: 4000 }]), [0]);
+});
+
+test('pull: cruise refuses a pull only at its start; the scooter sets the bit during a long pull', () => {
+  const c = (speed) => ({ speed, cruising: true });
+  assert.deepEqual(run([pull], [c(4), c(10), c(19)]), [0], 'cruise at the start');
+  assert.deepEqual(run([pull], [{ speed: 4 }, { speed: 10 }, c(14), c(19)]), [1], 'cruise bit on during the pull');
 });
 
 test('pull: maxSeconds counts from the last sample at the start speed', () => {

@@ -22,7 +22,7 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 |---|---|---|
 | Speed, gear, battery display | Yes (simulated) | Yes (live telemetry). Asks for location: at the speed limit of a gear the scooter speed is not valid, so the higher of scooter and GPS speed is shown and used for shifting. Without GPS: scooter speed only |
 | Lights, lock, cruise, e-brake | Yes (simulated) | Yes (BLE write) |
-| Riding mode / 2WD / unit | Yes (simulated) | Yes (BLE write) |
+| Riding mode / 2WD / unit (km/h = auto, mph = manual) | Yes (simulated) | Yes (BLE write) |
 | Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock). |
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
@@ -96,9 +96,11 @@ Each step has `text`, `count` and a `type`:
 
 | `type` | Counts when | Fields |
 |---|---|---|
-| `pull` | the speed rises from `from` or less to `to` or more (km/h), without cruise control or brake | `from`, `to`, `maxSeconds` (optional) |
+| `pull` | the speed rises from `from` or less to `to` or more (km/h), without brake; cruise control must be off at the start | `from`, `to`, `maxSeconds` (optional) |
 | `coast` | the speed falls from `from` or more to `to` or less, without cruise control or brake | `from`, `to`, `maxSeconds` (optional) |
 | `cruise-end` | active cruise control ends | `by`: `gear` (gear button: drop to gear 1), `unit`, `drive` or `brake`; `minSpeed`, `maxSpeed` (all optional) |
+
+Scooter controls: the km/h-mph button selects auto (km/h) or manual (mph); the app always shows km/h. Two light switches within 5 s select the next recuperation level (A, 1, 2, 3). In auto mode the app keeps cruise control off below gear 4.
 
 Optional conditions for every type: `drive` (`1wd`, `2wd`), `mode` (`auto`, `manual`), `gear` (1 to 4), `ebrake` (0 to 3).
 

@@ -1,9 +1,7 @@
 {
   "name": "Next ride",
   "steps": [
-    { "text": "CC at about 10 km/h in auto, end it with the gear button. Do this first, hand on the brake", "type": "cruise-end", "by": "gear", "mode": "auto", "minSpeed": 7, "maxSpeed": 14.5, "count": 1 },
-    { "text": "CC at 20 km/h in auto, end it with the gear button", "type": "cruise-end", "by": "gear", "mode": "auto", "minSpeed": 17, "count": 3 },
-    { "text": "CC at 20 km/h, press km/h-mph once", "type": "cruise-end", "by": "unit", "minSpeed": 17, "count": 3 },
+    { "text": "CC at 20 km/h in auto, release the throttle, end it with the gear button. Hand on the brake", "type": "cruise-end", "by": "gear", "mode": "auto", "minSpeed": 17, "count": 3 },
     { "text": "2WD, manual gear 4: roll at 3 km/h, full throttle to 18", "type": "pull", "drive": "2wd", "mode": "manual", "gear": 4, "from": 5, "to": 18, "maxSeconds": 5, "count": 4 },
     { "text": "2WD, manual gear 3: roll at 3 km/h, full throttle to 14", "type": "pull", "drive": "2wd", "mode": "manual", "gear": 3, "from": 5, "to": 14, "maxSeconds": 6, "count": 3 },
     { "text": "1WD, manual gear 2: roll at 3 km/h, full throttle to 9", "type": "pull", "drive": "1wd", "mode": "manual", "gear": 2, "from": 4, "to": 9, "maxSeconds": 8, "count": 3 },

@@ -43,6 +43,7 @@ export function restoreCommands(prefs, t) {
   if ((prefs.drive === 0 || prefs.drive === 1) && prefs.drive !== (t.twoWheelDrive ? 1 : 0)) cmds.push(controls.driveMode(prefs.drive));
   if ([0, 1, 2, 3].includes(prefs.ebrake) && prefs.ebrake !== t.ebrake) cmds.push(controls.ebrake(prefs.ebrake));
   if (typeof prefs.cruise === 'boolean' && prefs.cruise !== !!t.cruise) cmds.push(controls.cruise(prefs.cruise));
+  if (typeof prefs.auto === 'boolean' && (t.unit === 0 || t.unit === 1) && prefs.auto === (t.unit === 1)) cmds.push(controls.unit(prefs.auto ? 0 : 1));
   if (prefs.auto === false && [0, 1, 2, 3].includes(prefs.gear) && prefs.gear !== t.speedMode) cmds.push(controls.setRidingMode(prefs.gear));
   return cmds;
 }

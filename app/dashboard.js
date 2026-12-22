@@ -127,7 +127,6 @@ function tempColor(pct) {
   const t = Math.max(0, Math.min(1, (pct - p0) / (p1 - p0)));
   return `rgb(${a.map((v, n) => Math.round(v + (b[n] - v) * t)).join(',')})`;
 }
-const KMH_TO_MPH = 0.621371;
 
 // localStorage can be missing or throw (sandboxed frames); the ride history treats null as "cannot save".
 function storeOrNull() {
@@ -154,8 +153,6 @@ export class Dashboard {
     this.ebrakeLevel = 0;
     this.braking = false;
     this.driveMode = 0;
-    this.unit = 0;
-    this._unitUserSet = false;
 
     this.gearbox = new Gearbox({ mode: 'Open' });
 
@@ -439,7 +436,10 @@ export class Dashboard {
     this.gearbox.setWakeLock(wakeLock.active);
     this._restorePending = true;
     this._restoreSince = null;
-    this._scooterUnit = undefined; // no "unit switched" across a reconnect
+    this._litPrev = undefined; // no light switch or old cruise choice across a reconnect
+    this._lightToggleAt = null;
+    this._unitRetry = false;
+    this._cruiseWanted = undefined;
     this._ambientC = undefined; // re-read the motor temperature on each connect
     this._setStatus('Connected', 'connected');
     this._startGps();
@@ -556,17 +556,10 @@ export class Dashboard {
     if (!this.demoMode) this._checkAlarm(telemetry, extended);
     this._watchFrameBytes();
     this.locked = telemetry.locked;
-    if (this._cruiseRestart) this._stepCruiseRestart(!!telemetry.cruise);
-    if (!this._cruiseRestart && !this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
     if (!this._holds('ebrake', telemetry.ebrake)) this.ebrakeLevel = telemetry.ebrake;
     this.braking = !!telemetry.brake;
     if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
-    if (!this._unitUserSet) this.unit = telemetry.unit;
-    // The scooter's own km/h <-> mph switch ends cruise control too, like the app's unit button.
-    const unitSwitched = this._scooterUnit !== undefined && telemetry.unit !== this._scooterUnit;
-    this._scooterUnit = telemetry.unit;
-    if (unitSwitched && telemetry.cruisingStatus && this.cruiseOn) this._endCruise();
-
+    if (!this.demoMode) this._watchLightToggle((telemetry.lights & 0x18) !== 0);
     if (!this._holds('light', (telemetry.lights & 0x18) !== 0)) this.headlightOn = (telemetry.lights & 0x18) !== 0;
     if (!this.demoMode) this._autoLightCheck(telemetry);
 
@@ -574,21 +567,31 @@ export class Dashboard {
     if (!this.demoMode && this.ble && this.ble.connected) {
       this.gearbox.setConnectionState(true);
       this.gearbox.setWakeLock(wakeLock.active);
+      this._syncMode(telemetry);
       if (this.gearbox.mode === 'Open') {
+        // The scooter is back in our gear after a resync (gear button ended cruise control): forget the speed trend,
+        // else the change from GPS to scooter speed looks like hard braking and the app shifts down (ride 2026-12-22).
+        if (this._resyncCount && telemetry.speedMode === this.gearbox.gear) {
+          this.gearbox.adopt(telemetry.speedMode);
+          this._resyncCount = 0;
+        }
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
         const gb = this.gearbox.update(speed, undefined, throttle);
-        if (telemetry.speedMode === gb.gear) this._resyncCount = 0;
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
           debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
+          this._resyncCount = 0;
           this._hold('gear', gb.gear);
           this._sendControl(controls.setRidingMode(gb.gear));
-        } else if (this.gearbox.wakeLock && telemetry.speedMode !== gb.gear && Date.now() - (this._lastGearSent || 0) > 2500) {
+        } else if (this.gearbox.wakeLock && telemetry.speedMode !== gb.gear
+          // The second try comes sooner: a command normally shows in telemetry after 0.8 s (828 writes, 19-22 Dec), and
+          // the scooter can ignore one right after its gear button (3.7 s in gear 1, ride 2026-12-22).
+          && Date.now() - (this._lastGearSent || 0) > (this._resyncCount === 1 ? 1200 : 2500)) {
           // The scooter reports another gear than the one we sent (a write was lost, or the controller
           // changed gear itself: ride log 2026-12-19 shows 0 <-> 1 about every 4 s at 6 km/h). Resend at
           // most twice; after that accept the scooter's gear instead of fighting it.
@@ -603,8 +606,12 @@ export class Dashboard {
             this._resyncCount = 0;
           }
         }
+      } else if (!this._restorePending && telemetry.speedMode !== this.gearbox.gear && !this._holds('gear', telemetry.speedMode)) {
+        this.gearbox.adopt(telemetry.speedMode); // manual mode: the rider used the scooter's gear button
       }
     }
+
+    this._syncCruise(telemetry); // after the gearbox: it needs this frame's gear
 
     if (this._lastModeLogged !== telemetry.speedMode) {
       debugLog.log('gear', `telemetry mode ${this._lastModeLogged ?? '-'} -> ${telemetry.speedMode}`, { speed: telemetry.speed, demo: this.demoMode });
@@ -699,7 +706,7 @@ export class Dashboard {
 
     // Speedometer arc, ticks, and sub-speed pill bar
     const maxScale = TOP_KMH;
-    const gaugeKey = `${maxScale}|${this.unit}`;
+    const gaugeKey = String(maxScale);
     if (gaugeKey !== this._lastGaugeKey && r.speedTicks) {
       this._lastGaugeKey = gaugeKey;
       r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale * f);
@@ -812,8 +819,6 @@ export class Dashboard {
     // E-brake / Drive / Unit / Speed limit / ZeroStart
     if (r.ebrake) r.ebrake.textContent = EBRAKE_LABELS[t.ebrake] ?? '—';
     if (r.drive) r.drive.textContent = t.twoWheelDrive ? '2WD' : '1WD';
-    if (r.unitSel) r.unitSel.textContent = speedLabel;
-    if (r.unitBtn) r.unitBtn.textContent = `Speed Unit: ${speedLabel}`;
     if (r.brakeStopSign) r.brakeStopSign.hidden = !this.braking;
     if (r.zeroStart) r.zeroStart.textContent = t.zeroStart ? 'off (kick)' : 'on';
 
@@ -828,45 +833,94 @@ export class Dashboard {
     if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
   }
 
-  // Switching km/h <-> mph also ends cruise control (shortcut: no braking or gear change needed).
-  _toggleUnit() {
-    this.unit = this.unit === 0 ? 1 : 0;
-    this._unitUserSet = true;
-    this._sendControl(controls.unit(this.unit));
-    if (this.cruiseOn && this._lastTelemetry && this._lastTelemetry.cruisingStatus) this._endCruise();
-    if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
+  // The scooter's unit is the gearbox mode: km/h = auto, mph = manual. The app itself always shows km/h.
+  _sendUnit(auto) {
+    this._unitRetry = true;
+    this._hold('unit', auto ? 0 : 1);
+    this._sendControl(controls.unit(auto ? 0 : 1));
   }
 
-  // End active cruise control but keep the feature enabled. The scooter has no known "cancel" command,
-  // so switch the feature off, wait until telemetry confirms it, then switch it on again.
-  _endCruise() {
-    if (this._cruiseRestart) return;
-    this._cruiseRestart = { on: false, tries: 0, at: 0 };
-    this._sendCruiseRestart();
+  _setMode(auto) {
+    if (auto) this.gearbox.setOpen(); else this.gearbox.setClosed();
+    this._savePref(auto ? { auto } : { auto, gear: this.gearbox.gear });
+    if (this.simulator) this.simulator.setGearboxMode(this.gearbox.mode);
+    this._updateModeBadge();
+    this._sendUnit(auto);
   }
 
-  _sendCruiseRestart() {
-    const c = this._cruiseRestart;
-    c.tries++;
-    c.at = Date.now();
-    debugLog.log('ui', `cruise restart: ${c.on ? 'on' : 'off'}, try ${c.tries}`);
-    this._sendControl(controls.cruise(c.on));
-  }
-
-  _stepCruiseRestart(enabled) {
-    const c = this._cruiseRestart;
-    const waited = Date.now() - c.at;
-    if (enabled === c.on) {
-      if (c.on) { this._cruiseRestart = null; return; }
-      c.on = true;
-      c.tries = 0;
-      this._sendCruiseRestart();
-    } else if (!c.on && waited > 5000) {
-      this._cruiseRestart = null; // telemetry gap (link lost): do not end a later cruise
-    } else if (waited > 1500) {
-      if (c.tries < 3) this._sendCruiseRestart();
-      else this._cruiseRestart = null;
+  // The scooter's km/h-mph button switches the mode too.
+  _syncMode(t) {
+    const auto = t.unit !== 1;
+    const agrees = auto === (this.gearbox.mode === 'Open');
+    if (agrees) this._unitRetry = false;
+    if (this._restorePending || this._holds('unit', t.unit) || agrees) return;
+    if (this._unitRetry) { // the write was probably lost: send it once more before the scooter's unit wins
+      this._sendUnit(this.gearbox.mode === 'Open');
+      this._unitRetry = false;
+      return;
     }
+    if (auto) {
+      this.gearbox.setOpen();
+      this.gearbox.adopt(t.speedMode);
+      this._resyncCount = 0;
+    } else this.gearbox.setClosed();
+    debugLog.log('gear', `scooter unit: ${auto ? 'auto' : 'manual'} mode`);
+    this._savePref(auto ? { auto } : { auto, gear: this.gearbox.gear });
+    this._updateModeBadge();
+  }
+
+  // Two light switches on the scooter within 5 s (off-on or on-off): next recuperation level (A-1-2-3).
+  _watchLightToggle(lit) {
+    const was = this._litPrev;
+    this._litPrev = lit;
+    if (was === undefined || was === lit) return;
+    const h = this._holdMap?.light;
+    const now = Date.now();
+    if (this._restorePending || (h && h.value === lit && now <= h.until)) { this._lightToggleAt = null; return; } // the app switched it
+    if (this._lightToggleAt == null || now - this._lightToggleAt > 5000) { this._lightToggleAt = now; return; }
+    this._lightToggleAt = null;
+    this.ebrakeLevel = (this.ebrakeLevel + 1) % 4;
+    this._hold('ebrake', this.ebrakeLevel);
+    this._savePref({ ebrake: this.ebrakeLevel });
+    this._sendControl(controls.ebrake(this.ebrakeLevel));
+    this._toast(`Recuperation: ${this.ebrakeLevel || 'A'}`);
+  }
+
+  _cruiseAllowed() {
+    return this.gearbox.mode === 'Closed' || (this._lastTelemetry?.speedMode === 3 && this.gearbox.gear === 3);
+  }
+
+  _park(parked) {
+    this._cruiseParked = parked;
+    this._savePref({ cruiseParked: parked });
+  }
+
+  // Auto mode: the cruise feature is on in gear 4 only, else it can engage while the scooter accelerates.
+  // cruiseOn (the button) is the rider's choice; "parked" means the app has switched the feature off for now.
+  _syncCruise(t) {
+    const on = !!t.cruise;
+    if (this.demoMode || !this.ble?.connected) {
+      if (!this._holds('cruise', on)) this.cruiseOn = on;
+      return;
+    }
+    if (this._cruiseWanted === undefined) {
+      this._cruiseParked = loadPrefs().cruiseParked === true;
+      this._cruiseWanted = on || this._cruiseParked;
+    } else if (!this._holds('cruise', on)) {
+      // the scooter decides, except while the app has the feature parked
+      if (on) this._cruiseWanted = true;
+      else if (!this._cruiseParked) this._cruiseWanted = false;
+    }
+    // not before the last command has had time to show: else an old "on" unparks, and the "off" that follows is taken as the rider's
+    if (on && this._cruiseParked && this._cruiseAllowed() && Date.now() - (this._cruiseSentAt || 0) > 1500) this._park(false);
+    this.cruiseOn = this._cruiseWanted;
+    if (!this._cruiseWanted || this._restorePending) return;
+    const target = this._cruiseAllowed();
+    if (on === target || Date.now() - (this._cruiseSentAt || 0) <= 1500) return;
+    this._cruiseSentAt = Date.now();
+    if (!target) this._park(true);
+    debugLog.log('ui', `cruise feature ${target ? 'on' : 'off'} (gear ${t.speedMode + 1})`);
+    this._sendControl(controls.cruise(target));
   }
 
   // The browser releases the screen wake lock when the page is hidden, and auto shift needs it.
@@ -879,8 +933,7 @@ export class Dashboard {
   }
 
   _unitInfo() {
-    const mph = this.unit === 1;
-    return { f: mph ? KMH_TO_MPH : 1, speedLabel: mph ? 'mph' : 'km/h', distLabel: mph ? 'mi' : 'km' };
+    return { f: 1, speedLabel: 'km/h', distLabel: 'km' };
   }
 
   _updateModeBadge() {
@@ -1137,13 +1190,13 @@ export class Dashboard {
       'speed', 'speedUnit', 'speedArc', 'speedTicks', 'subSpeedFill', 'tempColdIcon', 'tempWarnIcon', 'motorTempNum', 'energyFlow', 'brakeStopSign',
       'gearTile0', 'gearTile1', 'gearTile2', 'gearTile3', 'gearMax0', 'gearMax1', 'gearMax2', 'gearMax3',
       'battery', 'batterySegments', 'voltage', 'current', 'power', 'trip', 'odo', 'motorTemp', 'range', 'mainRange', 'consumption',
-      'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive', 'unitSel',
+      'brake', 'lights', 'lock', 'cruise', 'ebrake', 'drive',
       'zeroStart', 'fwProtocol', 'fwMeter', 'fwController', 'fwCountry', 'fwSupplier', 'appVersion', 'wakeLockStatus',
       'hdrStatus', 'appStatus', 'status', 'statusConnBtn', 'statusDot',
       'demoPad', 'infoPanel',
       'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
-      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
+      'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge',
       'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
     ];
     for (const id of ids) {
@@ -1250,6 +1303,7 @@ export class Dashboard {
       const btn = r[`mode${g}`];
       if (btn) {
         btn.addEventListener('click', () => {
+          if (this.gearbox.mode === 'Open') this._sendUnit(false);
           this.gearbox.setGear(g);
           if (this.demoMode && this.simulator) {
             this.simulator.setGear(g);
@@ -1263,23 +1317,9 @@ export class Dashboard {
       }
     }
 
-    // MANUAL / AUTO gearbox pills
-    if (r.gearManualBtn) {
-      r.gearManualBtn.addEventListener('click', () => {
-        this.gearbox.setClosed();
-        this._savePref({ auto: false, gear: this.gearbox.gear });
-        if (this.simulator) this.simulator.setGearboxMode('Closed');
-        this._updateModeBadge();
-      });
-    }
-    if (r.gearAutoBtn) {
-      r.gearAutoBtn.addEventListener('click', () => {
-        this.gearbox.setOpen();
-        this._savePref({ auto: true });
-        if (this.simulator) this.simulator.setGearboxMode('Open');
-        this._updateModeBadge();
-      });
-    }
+    // MANUAL / AUTO gearbox pills (also switch the scooter's unit)
+    r.gearManualBtn?.addEventListener('click', () => this._setMode(false));
+    r.gearAutoBtn?.addEventListener('click', () => this._setMode(true));
 
     // 1WD / 2WD drive pills (0x3B)
     if (r.drive1wdBtn) {
@@ -1306,15 +1346,18 @@ export class Dashboard {
     // Cruise toggle (0x38)
     if (r.cruiseBtn) {
       r.cruiseBtn.addEventListener('click', () => {
-        this._cruiseRestart = null; // the rider's choice wins
         this.cruiseOn = !this.cruiseOn;
         this._hold('cruise', this.cruiseOn);
         this._updateTopButtons();
         if (this.demoMode && this.simulator) {
           this.simulator.setCruise(this.cruiseOn);
         }
+        this._cruiseWanted = this.cruiseOn;
+        this._cruiseSentAt = Date.now();
+        const send = this.cruiseOn && (this.demoMode || this._cruiseAllowed());
         this._savePref({ cruise: this.cruiseOn });
-        this._sendControl(controls.cruise(this.cruiseOn));
+        this._park(this.cruiseOn && !send);
+        this._sendControl(controls.cruise(send));
       });
     }
 
@@ -1331,13 +1374,6 @@ export class Dashboard {
         this._sendControl(controls.ebrake(this.ebrakeLevel));
       });
     }
-
-    // Unit km/h/mph (0x3C)
-    if (r.unitBtn) {
-      r.unitBtn.addEventListener('click', () => this._toggleUnit());
-    }
-    // shortcut: tap the unit label next to the speed
-    if (r.speedUnit) r.speedUnit.addEventListener('click', () => this._toggleUnit());
 
     // Light toggle (0x33)
     if (r.lightBtn) {
@@ -1597,7 +1633,7 @@ export class Dashboard {
     const r = this._refs;
     if (!r.rideHistory || typeof document === 'undefined') return;
     const { f, speedLabel, distLabel } = this._unitInfo();
-    const km = distLabel === 'mi' ? KMH_TO_MPH : 1;
+    const km = 1;
     const fmtDur = (ms) => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
     r.rideHistory.textContent = '';
     const rows = [...this._rides].reverse();   // newest first

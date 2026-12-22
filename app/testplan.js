@@ -66,10 +66,12 @@ export class TestPlan {
   }
 
   _feedRun(s, i, x) {
-    if (x.cruising || x.brake || !this._conditions(s, x)) { this._run[i] = null; return false; }
+    if (x.brake || (x.cruising && s.type === 'coast') || !this._conditions(s, x)) { this._run[i] = null; return false; }
     const dir = s.type === 'pull' ? 1 : -1; // a coast is a pull with the sign turned
     const v = dir * x.speed;
-    if (v <= dir * s.from) { this._run[i] = { t: x.t, peak: v }; return false; } // the clock starts at the last sample here
+    // The clock starts at the last sample at `from`. A pull must not start with cruise active; the scooter also sets
+    // that bit about 6 s into a long pull while the speed still rises, so it does not end a run.
+    if (v <= dir * s.from) { this._run[i] = x.cruising ? null : { t: x.t, peak: v }; return false; }
     const run = this._run[i];
     if (!run) return false;
     if (v < run.peak - DIP_KMH) { this._run[i] = null; return false; }
