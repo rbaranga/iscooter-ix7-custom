@@ -255,6 +255,11 @@
             <button id="gearAutoBtn" class="segBtn active" type="button" aria-label="Automatic" aria-pressed="true">A</button>
             <button id="gearManualBtn" class="segBtn" type="button" aria-label="Manual" aria-pressed="false">M</button>
           </div>
+          <button id="markBtn" class="circleBtn markBtn" type="button" aria-label="Add a marker to the debug log" hidden>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 21V4h11l-2.5 4L17 12H6"/>
+            </svg>
+          </button>
           <div class="segPill" role="group" aria-label="Drive mode">
             <button id="drive1wdBtn" class="segBtn active" type="button" aria-pressed="true">1WD</button>
             <button id="drive2wdBtn" class="segBtn" type="button" aria-pressed="false">2WD</button>
@@ -314,6 +319,8 @@
             <span id="hdrStatus" class="status">Offline</span>
           </button>
 
+          <button id="planBtn" class="planBtn" type="button" aria-expanded="false" aria-controls="planPanel" hidden>Plan</button>
+
           <button id="settingsBtn" class="settingsPill" type="button">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"/>
@@ -369,6 +376,19 @@
 
     <!-- SEPARATE SETTINGS SCREEN -->
     <div id="toast" class="toast" hidden role="status"></div>
+    <section id="planPanel" class="planPanel" aria-labelledby="planName" hidden>
+      <header>
+        <h2 id="planName"></h2>
+        <button id="planCloseBtn" class="btn" type="button">Close</button>
+      </header>
+      <ol id="planList"></ol>
+      <button id="planResetBtn" class="btn" type="button">Set all counts to 0</button>
+    </section>
+    <form id="markForm" class="markForm" hidden>
+      <label id="markLabel" for="markText" role="status"></label>
+      <input id="markText" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Tap to add text">
+      <button class="btn" type="submit">Save</button>
+    </form>
     <div class="banners">
       <div id="faultBanner" class="faultBanner" hidden role="status"></div>
       <div id="alertBanner" class="alertBanner" hidden role="alert"><span>Alert</span><button id="alertStopBtn" class="btn" type="button">Stop</button></div>

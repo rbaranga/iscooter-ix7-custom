@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Gearbox } from '../app/gearbox.js';
+import { Gearbox, actualSpeed } from '../app/gearbox.js';
 
 test('Open: starts gear 0 at standstill and upshifts immediately on takeoff without emergency-dwell block', () => {
   let now = 0;
@@ -198,4 +198,14 @@ test('Open: the early downshift needs 2 km/h/s of deceleration; gentle slowing w
   assert.equal(gentle.gear, 2);
   assert.ok(gentle.speed < 10.2, `gentle slowing waits for the always-on point (10.5 - 1 coasting), left at ${gentle.speed}`);
   assert.ok(hard.gear === 2 && hard.speed > gentle.speed + 0.5, `hard braking shifts earlier: ${hard.speed} vs ${gentle.speed}`);
+});
+
+test('actualSpeed: GPS counts only when the scooter speed sits at the limit of its gear', () => {
+  assert.equal(actualSpeed(6, 0, 19.5), 19.5);
+  assert.equal(actualSpeed(6.5, 0, 19.5), 19.5, 'mph mode reports a slightly higher limit');
+  assert.equal(actualSpeed(10, 1, 14), 14);
+  assert.equal(actualSpeed(15, 2, 13), 15, 'the higher value wins');
+  assert.equal(actualSpeed(5.8, 0, 19.5), 5.8, 'below the limit the scooter value is right');
+  assert.equal(actualSpeed(20, 3, 24), 24, 'downhill in the top gear');
+  assert.equal(actualSpeed(6, 0, null), 6, 'no GPS');
 });

@@ -20,10 +20,10 @@ so the app works both at root `/` and under a GitHub Pages subpath.
 
 | Feature | Offline (Demo / Simulator) | Requires Active BLE Connection |
 |---|---|---|
-| Speed, gear, battery display | Yes (simulated) | Yes (live telemetry) |
+| Speed, gear, battery display | Yes (simulated) | Yes (live telemetry). Asks for location: at the speed limit of a gear the scooter speed is not valid, so the higher of scooter and GPS speed is shown and used for shifting. Without GPS: scooter speed only |
 | Lights, lock, cruise, e-brake | Yes (simulated) | Yes (BLE write) |
 | Riding mode / 2WD / unit | Yes (simulated) | Yes (BLE write) |
-| Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock) |
+| Gearbox Open/Closed shifting | Yes (simulated) | Yes (BLE + wake lock). |
 | Real scooter telemetry | No | Yes |
 | Real scooter control | No | Yes |
 | Range on main screen, odometer in Settings | Yes (simulated) | Yes (live telemetry) |
@@ -68,6 +68,8 @@ npm test
 - `app/wake-lock.js` — Screen wake lock
 - `app/simulator.js` — Demo mode (zero BLE)
 - `app/dashboard.js` — DOM dashboard + controls wiring
+- `app/testplan.js` — Test plan: format check, counting, storage
+- `tools/load-testplan.mjs` — Loads a test plan on the phone over adb
 - `tests/*.test.mjs` — Unit tests
 
 ## License
@@ -77,6 +79,28 @@ MIT. See Niz0m/iscooter-ix4-custom (MIT) for the original iX4 inspiration.
 ## Debug log
 
 Settings → *Debug log* switches on a local log (BLE connect attempts, link loss, reconnects, writes, non-telemetry frames, gear shifts, a 1 s telemetry summary, page visibility). It stays on the device (localStorage, newest 3000 lines) until you press *Download*.
+
+While the log is on, a flag button on the main screen adds a marker (`[mark] marker 1`) with the time, speed, gear and power of that moment. A text field opens; it closes after 3 s if you do not tap it. The marker is saved in all cases.
+
+## Test plan
+
+With the debug log on, the *Plan* button on the main screen shows a list of tests for the ride. The app counts a test when the telemetry shows it, writes `[plan]` to the log, and ticks the step off. The counts survive an app restart. Demo mode does not count.
+
+Load a plan over adb (USB debugging on, app open in Chrome on the phone, Node 22 or later). This sets all counts to 0:
+
+```
+node tools/load-testplan.mjs testplans/2026-12-next-ride.json
+```
+
+Each step has `text`, `count` and a `type`:
+
+| `type` | Counts when | Fields |
+|---|---|---|
+| `pull` | the speed rises from `from` or less to `to` or more (km/h), without cruise control or brake | `from`, `to`, `maxSeconds` (optional) |
+| `coast` | the speed falls from `from` or more to `to` or less, without cruise control or brake | `from`, `to`, `maxSeconds` (optional) |
+| `cruise-end` | active cruise control ends | `by`: `gear` (gear button: drop to gear 1), `unit`, `drive` or `brake`; `minSpeed`, `maxSpeed` (all optional) |
+
+Optional conditions for every type: `drive` (`1wd`, `2wd`), `mode` (`auto`, `manual`), `gear` (1 to 4), `ebrake` (0 to 3).
 
 Ride history is off by default: switch on *Record ride history* in Settings.
 

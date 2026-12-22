@@ -1006,7 +1006,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v33'"));
+  assert.ok(sw.includes("'ix7pro-de-v34'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1224,20 +1224,33 @@ test('Dashboard: alarm alert fires once when a locked scooter draws power in two
 });
 
 
-test('Dashboard: switching km/h <-> mph ends cruise control (also via the speed unit label)', async () => {
+// Status frame for the cruise tests: status 0x40 = cruising, feature = cruise control enabled (byte 16 bit 6).
+const cruiseFrame = (status, unit, feature = true) => parseFrame(buildFrame(0x20, 0x03, new Uint8Array([
+  0, status, 0, 80, 200, 0, 0, 20, 0, 0, 0x03 | (unit << 3), feature ? 0xc0 : 0x80, 0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
+])));
+
+function cruiseDash() {
   const { map, doc } = makeMockDomFromHtml();
   const dash = new Dashboard({ el: doc });
   dash.init();
   const sent = [];
-  dash._sendControl = (c) => { sent.push([c.cmd, c.payload[0]]); return Promise.resolve(); };
-  dash.cruiseOn = true;
-  await map.get('speedUnit').dispatch('click');
-  assert.equal(dash.unit, 1);
-  assert.equal(dash.cruiseOn, false);
-  assert.ok(sent.some(([c, v]) => c === 0x38 && v === 0), 'cruise off was sent');
-  sent.length = 0;
-  await map.get('unitBtn').dispatch('click');
-  assert.ok(!sent.some(([c]) => c === 0x38), 'no cruise command when cruise is already off');
+  dash._sendControl = (c) => { if (c.cmd === 0x38) sent.push(c.payload[0]); return Promise.resolve(true); };
+  return { map, dash, sent, rx: (...a) => dash._onFrame(cruiseFrame(...a)) };
+}
+
+test('Dashboard: the unit button and the unit label end active cruise control and keep it enabled', async () => {
+  for (const id of ['speedUnit', 'unitBtn']) {
+    const { map, dash, sent, rx } = cruiseDash();
+    rx(0x00, 0);
+    await map.get(id).dispatch('click');
+    assert.equal(dash.unit, 1);
+    assert.deepEqual(sent, [], 'enabled but not cruising: nothing to end');
+    rx(0x40, 0);
+    await map.get(id).dispatch('click');
+    assert.deepEqual(sent, [0]);
+    rx(0x00, 0, false);
+    assert.deepEqual(sent, [0, 5]);
+  }
 });
 
 test('Dashboard: acceleration indicator arc goes right/green when accelerating, left/red when slowing', () => {
@@ -1293,26 +1306,61 @@ test('Dashboard takes the wake lock again when the page becomes visible', async 
   }
 });
 
-test('Dashboard ends engaged cruise when the unit is switched on the scooter', () => {
-  const { doc } = makeMockDomFromHtml();
-  const dash = new Dashboard({ el: doc });
-  dash.init();
-  const sent = [];
-  dash._sendControl = (c) => sent.push(c);
-  const rx = (status, unit) => dash._onFrame(parseFrame(buildFrame(0x20, 0x03, new Uint8Array([
-    0, status, 0, 80, 200, 0, 0, 20, 0, 0, 0x03 | (unit << 3), 0xc0, 0x21, 0x20, 0x20, 0x03, 0x03, 0x0d,
-  ]))));
-  const cruiseOff = () => sent.filter((c) => c.cmd === 0x38).length;
-
+test('Dashboard: a unit switch on the scooter ends active cruise control and enables it again', () => {
+  const { dash, sent, rx } = cruiseDash();
   rx(0x00, 0);
-  rx(0x00, 1); // unit switch without engaged cruise: nothing to end
-  rx(0x40, 1); // cruise engaged
-  assert.equal(cruiseOff(), 0);
+  rx(0x00, 1); // unit switch without active cruise: nothing to end
+  rx(0x40, 1);
+  assert.deepEqual(sent, []);
   rx(0x40, 0); // rider presses the unit switch
-  assert.equal(cruiseOff(), 1);
+  assert.deepEqual(sent, [0]);
+  rx(0x40, 0); // the scooter has not reacted yet
+  rx(0x40, 1); // second press while the sequence runs
+  assert.deepEqual(sent, [0], 'sent once per switch');
+  rx(0x00, 1, false); // off confirmed
+  assert.deepEqual(sent, [0, 5]);
+  assert.equal(dash.cruiseOn, true, 'the button does not flicker');
+  rx(0x00, 1, true); // on confirmed
+  rx(0x00, 1, true);
+  assert.deepEqual(sent, [0, 5]);
+  assert.equal(dash.cruiseOn, true);
+});
+
+test('Dashboard: the cruise off/on sequence repeats lost writes, then gives up', () => {
+  const realNow = Date.now; let now = 1e6; Date.now = () => now;
+  try {
+    const { dash, sent, rx } = cruiseDash();
+    rx(0x40, 0); rx(0x40, 1);
+    now += 1600; rx(0x40, 1);
+    assert.deepEqual(sent, [0, 0], 'off was lost');
+    now += 700; rx(0x00, 1, false);
+    now += 1600; rx(0x00, 1, false);
+    now += 1600; rx(0x00, 1, false);
+    assert.deepEqual(sent, [0, 0, 5, 5, 5], 'on was lost');
+    now += 1600; rx(0x00, 1, false);
+    now += 1600; rx(0x00, 1, false);
+    assert.deepEqual(sent, [0, 0, 5, 5, 5], 'three tries at most');
+    assert.equal(dash.cruiseOn, false, 'the button follows the scooter again');
+  } finally { Date.now = realNow; }
+});
+
+test('Dashboard: the cruise button cancels the off/on sequence', async () => {
+  const { map, dash, sent, rx } = cruiseDash();
+  rx(0x40, 0); rx(0x40, 1);
+  await map.get('cruiseBtn').dispatch('click'); // rider switches cruise control off
+  rx(0x00, 1, false);
+  assert.deepEqual(sent, [0, 0], 'not enabled again');
   assert.equal(dash.cruiseOn, false);
+});
+
+test('Dashboard: a unit switch just after the rider turned cruise control off does not enable it again', async () => {
+  const { map, sent, rx } = cruiseDash();
   rx(0x40, 0);
-  assert.equal(cruiseOff(), 1, 'sent once per switch');
+  await map.get('cruiseBtn').dispatch('click');
+  rx(0x40, 1); // unit switched; the scooter has not processed the off command yet
+  await map.get('unitBtn').dispatch('click');
+  rx(0x00, 1, false);
+  assert.deepEqual(sent, [0]);
 });
 
 test('Dashboard raw motion button records, then downloads on the second tap', async () => {
@@ -1582,4 +1630,185 @@ test('flowRate: speed follows power when consuming and deceleration on regen', (
   assert.equal(flowRate('regen', 0, -1), 1);
   assert.equal(flowRate('regen', 0, undefined), 1);
   assert.equal(flowRate('idle', 500, 3), 1);
+});
+
+// Fake geolocation for the GPS speed tests.
+async function withGps(run) {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const realNow = Date.now;
+  const gps = { now: 1e6, watches: 0, cleared: 0, ok: null, fail: null };
+  Date.now = () => gps.now;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      geolocation: {
+        watchPosition: (ok, fail) => { gps.ok = ok; gps.fail = fail; return ++gps.watches; },
+        clearWatch: () => { gps.cleared++; },
+        getCurrentPosition: () => {},
+      },
+      wakeLock: { async request() { return { addEventListener() {}, async release() {} }; } },
+    },
+  });
+  gps.fix = (kmh, accuracy = 5) => gps.ok({ coords: { latitude: 0, longitude: 0, accuracy, speed: kmh === null ? null : kmh / 3.6 }, timestamp: gps.now });
+  const { map, doc } = makeMockDomFromHtml();
+  let notify = null;
+  const ble = { connected: false, intentionalDisconnect: false, onConnectionChange: (cb) => { notify = cb; return () => {}; }, onFrame: () => () => {} };
+  const dash = new Dashboard({ ble, el: doc });
+  dash.init();
+  dash.demoMode = false;
+  dash._sent = [];
+  dash._sendControl = async (c) => { if (c.cmd === 0x35) dash._sent.push(c.payload[0]); return true; };
+  gps.link = (on) => { ble.connected = on; notify(on, on ? 'connected' : 'link lost'); };
+  try {
+    await wakeLock.acquire();
+    await run({ gps, dash, ble, map });
+  } finally {
+    await wakeLock.release();
+    Date.now = realNow;
+    Object.defineProperty(globalThis, 'navigator', nav);
+  }
+}
+const tele = (speed, speedMode) => ({ telemetry: { lights: 0, speed, battery: 90, speedLimit: 20, speedMode, unit: 0 }, extended: { power: 0, current: 0, voltage: 48, motorTemp: 20 } });
+
+test('Dashboard asks for GPS on connect and stops it when the link ends', () => withGps(({ gps }) => {
+  assert.equal(gps.watches, 0, 'not before the scooter is connected');
+  gps.link(true);
+  assert.equal(gps.watches, 1);
+  gps.link(false);
+  assert.equal(gps.cleared, 1);
+}));
+
+test('Dashboard: scooter drops to gear 0 at 20 km/h: GPS speed makes the app send gear 3 again', () => withGps(({ gps, dash }) => {
+  gps.link(true);
+  dash.gearbox.adopt(3, gps.now);
+  gps.now += 5000; gps.fix(20); dash._onTelemetry(tele(20, 3));
+  gps.now += 700; gps.fix(19.5); dash._onTelemetry(tele(6, 0));
+  assert.deepEqual(dash._sent, [3]);
+}));
+
+test('Dashboard: without a fresh, accurate GPS speed the gearbox uses the scooter speed', async () => {
+  for (const bad of [() => {}, (g) => g.fix(19.5, 100), (g) => g.fix(null), (g) => { g.fix(19.5); g.now += 3000; }]) {
+    await withGps(({ gps, dash }) => {
+      gps.link(true);
+      dash.gearbox.adopt(3, gps.now);
+      gps.now += 5000; bad(gps);
+      dash._onTelemetry(tele(6, 0));
+      assert.equal(dash._sent.length, 1);
+      assert.ok(dash._sent[0] < 3, 'downshift, as before');
+    });
+  }
+});
+
+test('Dashboard: GPS denied is shown, and asked again when the app becomes visible', () => withGps(async ({ gps, dash, map }) => {
+  gps.link(true);
+  gps.fail({ code: 1, message: 'denied' });
+  assert.match(map.get('appStatus').textContent, /location/i);
+  await dash._onVisible();
+  assert.equal(gps.watches, 2);
+  gps.fix(10);
+  assert.equal(map.get('appStatus').textContent, 'Connected');
+}));
+
+test('Dashboard shows the GPS speed at the gear limit, in auto and manual mode', async () => {
+  for (const mode of ['setOpen', 'setClosed']) {
+    await withGps(({ gps, dash, map }) => {
+      gps.link(true);
+      dash.gearbox[mode]();
+      const shown = () => map.get('speed').textContent;
+      gps.fix(20); dash._onTelemetry(tele(20, 3));
+      gps.now += 700; gps.fix(19.5); dash._onTelemetry(tele(6, 0));
+      assert.equal(shown(), '19.5');
+      assert.ok(dash._decelKmhS < 2, 'no false hard braking on the acceleration arc');
+      gps.now += 700; gps.fix(19.5); dash._onTelemetry(tele(5.5, 0));
+      assert.equal(shown(), '5.5', 'below the limit: scooter speed');
+      gps.now += 700; gps.fix(23.4); dash._onTelemetry(tele(20, 3));
+      assert.equal(shown(), '23.4');
+      gps.now += 3000; dash._onTelemetry(tele(20, 3));
+      assert.equal(shown(), '20.0', 'GPS too old');
+    });
+  }
+});
+
+test('Dashboard marker button: only with the debug log on, saves at once, text is optional', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const was = { enabled: debugLog.enabled, lines: debugLog.lines };
+  debugLog.lines = [];
+  try {
+    const { map, doc } = makeMockDomFromHtml();
+    const dash = new Dashboard({ el: doc });
+    debugLog.setEnabled(false);
+    dash.init();
+    const btn = map.get('markBtn'), form = map.get('markForm'), text = map.get('markText');
+    text.blur = () => text.dispatch('blur');
+    const marks = () => debugLog.lines.filter((l) => l.includes('[mark]')).map((l) => l.replace(/^.*\[mark\] /, ''));
+    assert.equal(btn.hidden, true);
+    debugLog.setEnabled(true);
+    assert.equal(btn.hidden, false);
+
+    dash._onTelemetry(tele(12.5, 2));
+    await btn.dispatch('click');
+    assert.match(marks()[0], /^marker 1 .*"speed":12\.5.*"mode":2/, 'saved before any text');
+    assert.equal(form.hidden, false);
+    t.mock.timers.tick(2900);
+    assert.equal(form.hidden, false);
+    t.mock.timers.tick(200);
+    assert.equal(form.hidden, true, 'closes after 3 s without focus');
+    assert.equal(marks().length, 1);
+
+    await btn.dispatch('click');
+    await text.dispatch('focus');
+    t.mock.timers.tick(60000);
+    assert.equal(form.hidden, false, 'stays open while focused');
+    text.value = ' hard kick ';
+    await form.dispatch('submit', { preventDefault() {} });
+    assert.equal(form.hidden, true);
+    assert.equal(marks()[2], 'text for marker 2: hard kick');
+    await text.dispatch('blur');
+    assert.equal(marks().length, 3, 'text saved once');
+
+    await btn.dispatch('click');
+    assert.equal(text.value, '', 'empty for the next marker');
+    text.value = 'bump';
+    await text.dispatch('blur');
+    assert.equal(marks()[4], 'text for marker 3: bump', 'leaving the field keeps the text');
+  } finally {
+    debugLog.setEnabled(was.enabled);
+    debugLog.lines = was.lines;
+  }
+});
+
+test('Dashboard test plan: counts pulls with the debug log on, keeps the counts, shows the progress', async () => {
+  const prevLs = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, x) => store.set(k, String(x)), removeItem: (k) => store.delete(k) };
+  const was = { enabled: debugLog.enabled, lines: debugLog.lines };
+  debugLog.lines = [];
+  try {
+    await withGps(({ gps, dash, map }) => {
+      gps.link(true);
+      dash.gearbox.setClosed();
+      dash.loadTestPlan({ name: 'P', steps: [{ text: 'gear 4', type: 'pull', from: 5, to: 18, mode: 'manual', gear: 4, count: 2 }] });
+      const doPull = () => { for (const s of [4, 10, 15, 19]) { gps.now += 700; dash._onTelemetry(tele(s, 3)); } };
+      debugLog.setEnabled(false);
+      doPull();
+      assert.equal(dash.plan.done[0], 0, 'no log: not counted');
+      assert.equal(map.get('planBtn').hidden, true);
+      debugLog.setEnabled(true);
+      assert.equal(map.get('planBtn').hidden, false);
+      doPull();
+      assert.equal(map.get('toast').textContent, 'Step 1: 1 of 2');
+      assert.equal(map.get('planBtn').textContent, 'Plan 0/1');
+      assert.equal(store.get('ix7.testplan.done'), '[1]');
+      doPull();
+      assert.equal(map.get('planBtn').textContent, 'Plan 1/1');
+      assert.ok(debugLog.lines.some((l) => l.includes('[plan] step 1: 2/2 gear 4')));
+    });
+    const { map, doc } = makeMockDomFromHtml();
+    new Dashboard({ el: doc }).init();
+    assert.equal(map.get('planBtn').textContent, 'Plan 1/1', 'after an app restart');
+  } finally {
+    debugLog.setEnabled(was.enabled);
+    debugLog.lines = was.lines;
+    globalThis.localStorage = prevLs;
+  }
 });

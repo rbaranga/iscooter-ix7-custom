@@ -41,6 +41,13 @@ const MIN_DT_MS = 50;           // ignore decel estimates from samples closer th
 const MAX_DT_MS = 1000;         // ... or further apart than this
 const EMERGENCY_KMH = 0.5;
 
+// Speed for the display and the shift logic. The scooter never reports more than the limit of its gear (6 km/h in gear 0, even
+// at 20 km/h), so a value at the limit is not valid: use the higher of scooter and GPS speed then.
+export function actualSpeed(scooterKmh, scooterGear, gpsKmh) {
+  const atLimit = scooterKmh >= GEAR_CAP[scooterGear];
+  return atLimit && gpsKmh != null ? Math.max(scooterKmh, gpsKmh) : scooterKmh;
+}
+
 export class Gearbox {
   constructor({ mode = 'Open', now = Date.now } = {}) {
     this.mode = mode; // 'Open' | 'Closed'

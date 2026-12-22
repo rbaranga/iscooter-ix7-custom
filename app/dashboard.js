@@ -12,7 +12,8 @@ import { saveLastSeen, loadLastSeen, lastSeenFromFix, mapLink, LAST_SEEN_MAX_AGE
 import { rideHistoryEnabled, setRideHistoryEnabled, autoLightEnabled, setAutoLightEnabled, loadAutoLightDay, saveAutoLightDay } from './prefs.js';
 import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
-import { Gearbox, DEFAULT_UP } from './gearbox.js';
+import { loadPlan, storePlan, saveDone } from './testplan.js';
+import { Gearbox, DEFAULT_UP, actualSpeed } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
@@ -103,6 +104,9 @@ const reduceMotion = () => typeof matchMedia === 'function' && !!matchMedia('(pr
 // Idle readings from the real scooter are about 0.1 A / 5 W, so "throttle" needs clearly more.
 const THROTTLE_W = 20;
 const THROTTLE_A = 0.5;
+const MARK_TEXT_MS = 3000;    // the marker text field closes after this time without focus
+const GPS_MAX_ACC_M = 30;     // ignore GPS speed from less accurate fixes
+const GPS_MAX_AGE_MS = 2000;  // ... and older ones (median age on the 2026-12-21 ride: 0.5 s)
 
 // Temperature gauge gradient stops (must match .subSpeedFill in styles.css): [% of 0-80 °C, r, g, b]
 const TEMP_STOPS = [[0, 0, 212, 255], [35, 0, 245, 160], [70, 255, 210, 31], [100, 255, 68, 68]];
@@ -210,6 +214,7 @@ export class Dashboard {
           this._startBleTelemetry();
         } else if (!isConn && !this.demoMode) {
           this._stopBleTelemetry();
+          this._stopGps();
           this._setStatus(reason === 'link lost' ? 'Link lost — reconnecting' : 'Offline', reason === 'link lost' ? 'warn' : '');
         }
         this._updateModeUI();
@@ -277,6 +282,7 @@ export class Dashboard {
     this._stopBleTelemetry();
 
     if (demo) {
+      this._stopGps();
       this._startSim();
     } else if (this.ble && this.ble.connected) {
       this._startBleTelemetry();
@@ -436,6 +442,44 @@ export class Dashboard {
     this._scooterUnit = undefined; // no "unit switched" across a reconnect
     this._ambientC = undefined; // re-read the motor temperature on each connect
     this._setStatus('Connected', 'connected');
+    this._startGps();
+  }
+
+  // GPS speed for the display and the gearbox (see actualSpeed). The browser asks for the permission on the first connect.
+  // Without GPS the app still works, but with the scooter speed only.
+  _startGps() {
+    if (this._gpsWatch != null) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation?.watchPosition) return;
+    this._gpsWatch = navigator.geolocation.watchPosition(
+      (p) => {
+        const { speed, accuracy } = p.coords;
+        if (Number.isFinite(speed) && accuracy <= GPS_MAX_ACC_M) this._gpsSpeed = { kmh: speed * 3.6, t: Date.now() };
+        if (this._gpsWarned && this.connected) this._setStatus('Connected', 'connected');
+        this._gpsWarned = false;
+      },
+      (err) => {
+        debugLog.log('gps', 'error', { code: err.code, message: err.message });
+        if (err.code !== 1) return; // no fix yet: the watch continues
+        this._stopGps();
+        this._gpsWarned = true;
+        this._setStatus('No GPS: allow location for this site, for correct speed and gear shifts', 'warn');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    );
+  }
+
+  _stopGps() {
+    if (this._gpsWatch != null) navigator.geolocation.clearWatch(this._gpsWatch);
+    this._gpsWatch = null;
+    this._gpsSpeed = null;
+  }
+
+  _speedKmh(t) { return actualSpeed(t.speed, t.speedMode, this._gpsKmh()); }
+
+  // Latest GPS speed in km/h, or null when it is too old.
+  _gpsKmh() {
+    const g = this._gpsSpeed;
+    return g && Date.now() - g.t <= GPS_MAX_AGE_MS ? Number(g.kmh.toFixed(1)) : null;
   }
 
   _stopBleTelemetry() {
@@ -495,14 +539,15 @@ export class Dashboard {
     // Smoothed deceleration of the real speed (km/h per s), used to infer regen: the scooter
     // reports 0 A / 0 W while coasting, never negative values.
     const tNow = Date.now();
+    const speed = this._speedKmh(telemetry);
     // samples closer than 300 ms are skipped (frames arrive in bursts); smoothed over a few samples
     if (this._spdPrev && tNow - this._spdPrev.t >= 300 && tNow - this._spdPrev.t <= 1500) {
-      const inst = (this._spdPrev.v - telemetry.speed) / ((tNow - this._spdPrev.t) / 1000);
+      const inst = (this._spdPrev.v - speed) / ((tNow - this._spdPrev.t) / 1000);
       this._decelKmhS = 0.5 * (this._decelKmhS || 0) + 0.5 * inst;
     } else if (!this._spdPrev || tNow - this._spdPrev.t > 1500) {
       this._decelKmhS = 0;
     }
-    if (!this._spdPrev || tNow - this._spdPrev.t >= 300) this._spdPrev = { v: telemetry.speed, t: tNow };
+    if (!this._spdPrev || tNow - this._spdPrev.t >= 300) this._spdPrev = { v: speed, t: tNow };
 
     if (this.ride && this.ride.active && !this.demoMode) {
       this.ride.stats.gear = telemetry.speedMode;
@@ -511,7 +556,8 @@ export class Dashboard {
     if (!this.demoMode) this._checkAlarm(telemetry, extended);
     this._watchFrameBytes();
     this.locked = telemetry.locked;
-    if (!this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
+    if (this._cruiseRestart) this._stepCruiseRestart(!!telemetry.cruise);
+    if (!this._cruiseRestart && !this._holds('cruise', !!telemetry.cruise)) this.cruiseOn = telemetry.cruise;
     if (!this._holds('ebrake', telemetry.ebrake)) this.ebrakeLevel = telemetry.ebrake;
     this.braking = !!telemetry.brake;
     if (this._holds('drive', (telemetry.twoWheelDrive ? 1 : 0))) { /* keep the value the user just chose */ } else this.driveMode = telemetry.twoWheelDrive ? 1 : 0;
@@ -532,11 +578,11 @@ export class Dashboard {
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
-        const gb = this.gearbox.update(telemetry.speed, undefined, throttle);
+        const gb = this.gearbox.update(speed, undefined, throttle);
         if (telemetry.speedMode === gb.gear) this._resyncCount = 0;
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
-          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
+          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
@@ -568,7 +614,7 @@ export class Dashboard {
     if (nowMs - (this._lastTelLog || 0) >= 1000) {
       this._lastTelLog = nowMs;
       debugLog.log('tel', 'summary', {
-        speed: telemetry.speed, mode: telemetry.speedMode, limit: telemetry.speedLimit, bat: telemetry.battery,
+        speed: telemetry.speed, gps: this._gpsKmh(), mode: telemetry.speedMode, limit: telemetry.speedLimit, bat: telemetry.battery,
         brake: telemetry.brake, locked: telemetry.locked, drive: telemetry.twoWheelDrive ? '2wd' : '1wd',
         gearboxGear: this.gearbox.gear, gearboxMode: this.gearbox.mode, wakeLock: wakeLock.active,
         decel: Number((this._decelKmhS || 0).toFixed(2)), raw20: this._rawHex20, raw21: this._rawHex21,
@@ -576,6 +622,7 @@ export class Dashboard {
       });
     }
 
+    this._feedPlan(telemetry);
     this._trackConsumption(telemetry, extended);
     this._rideSample(telemetry, extended || this._lastExtended);
     this._render(telemetry, extended || this._lastExtended);
@@ -642,10 +689,11 @@ export class Dashboard {
 
   _render(t, ext) {
     const r = this._refs;
+    const speed = this._speedKmh(t);
 
     // Speed: large tabular numerals respecting unit (0=km/h, 1=mph)
     const { f, speedLabel, distLabel } = this._unitInfo();
-    const speedDisp = (t.speed * f).toFixed(1);
+    const speedDisp = (speed * f).toFixed(1);
     if (r.speed) r.speed.textContent = speedDisp;
     if (r.speedUnit) r.speedUnit.textContent = speedLabel;
 
@@ -656,7 +704,7 @@ export class Dashboard {
       this._lastGaugeKey = gaugeKey;
       r.speedTicks.innerHTML = this._buildSpeedTicksSvg(maxScale * f);
     }
-    const arcRatio = Math.max(0, Math.min(1, t.speed / maxScale));
+    const arcRatio = Math.max(0, Math.min(1, speed / maxScale));
     const dashOffset = (100 * (1 - arcRatio)).toFixed(1);
     if (r.speedArc) {
       // zero-length dash still paints a round cap at the arc end (looked like 20 km/h); hide at 0
@@ -691,7 +739,7 @@ export class Dashboard {
       r[`gearTile${i}`]?.classList?.toggle('active', i === shownGear);
     });
 
-    this._shiftSpeed = Number(t.speed) || 0; // km/h
+    this._shiftSpeed = Number(speed) || 0; // km/h
     this._setHGateGear(shownGear);
     this._paintShiftLights();
     this._updateModeBadge();
@@ -785,21 +833,46 @@ export class Dashboard {
     this.unit = this.unit === 0 ? 1 : 0;
     this._unitUserSet = true;
     this._sendControl(controls.unit(this.unit));
-    if (this.cruiseOn) this._endCruise();
+    if (this.cruiseOn && this._lastTelemetry && this._lastTelemetry.cruisingStatus) this._endCruise();
     if (this._lastTelemetry) this._render(this._lastTelemetry, this._lastExtended);
   }
 
+  // End active cruise control but keep the feature enabled. The scooter has no known "cancel" command,
+  // so switch the feature off, wait until telemetry confirms it, then switch it on again.
   _endCruise() {
-    this.cruiseOn = false;
-    this._hold('cruise', false);
-    if (this.demoMode && this.simulator) this.simulator.setCruise(false);
-    this._savePref({ cruise: false });
-    this._sendControl(controls.cruise(false));
+    if (this._cruiseRestart) return;
+    this._cruiseRestart = { on: false, tries: 0, at: 0 };
+    this._sendCruiseRestart();
+  }
+
+  _sendCruiseRestart() {
+    const c = this._cruiseRestart;
+    c.tries++;
+    c.at = Date.now();
+    debugLog.log('ui', `cruise restart: ${c.on ? 'on' : 'off'}, try ${c.tries}`);
+    this._sendControl(controls.cruise(c.on));
+  }
+
+  _stepCruiseRestart(enabled) {
+    const c = this._cruiseRestart;
+    const waited = Date.now() - c.at;
+    if (enabled === c.on) {
+      if (c.on) { this._cruiseRestart = null; return; }
+      c.on = true;
+      c.tries = 0;
+      this._sendCruiseRestart();
+    } else if (!c.on && waited > 5000) {
+      this._cruiseRestart = null; // telemetry gap (link lost): do not end a later cruise
+    } else if (waited > 1500) {
+      if (c.tries < 3) this._sendCruiseRestart();
+      else this._cruiseRestart = null;
+    }
   }
 
   // The browser releases the screen wake lock when the page is hidden, and auto shift needs it.
   async _onVisible() {
     if (!this.ble || !this.ble.connected) return;
+    if (!this.demoMode) this._startGps(); // the rider may have allowed location in the meantime
     await wakeLock.acquire();
     this.gearbox.setWakeLock(wakeLock.active);
     this._updateModeUI();
@@ -1071,7 +1144,7 @@ export class Dashboard {
       'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge', 'unitBtn',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1233,6 +1306,7 @@ export class Dashboard {
     // Cruise toggle (0x38)
     if (r.cruiseBtn) {
       r.cruiseBtn.addEventListener('click', () => {
+        this._cruiseRestart = null; // the rider's choice wins
         this.cruiseOn = !this.cruiseOn;
         this._hold('cruise', this.cruiseOn);
         this._updateTopButtons();
@@ -1716,6 +1790,87 @@ export class Dashboard {
     fit();
   }
 
+  // Called by tools/load-testplan.mjs over adb. Throws when the plan is not valid.
+  loadTestPlan(plan) {
+    this.plan = storePlan(plan);
+    debugLog.log('plan', `loaded: ${this.plan.name}, ${this.plan.steps.length} steps`);
+    this._renderPlan();
+  }
+
+  // Counts only real rides, and only with the debug log on: a test without a log is of no use.
+  _feedPlan(t) {
+    if (!this.plan || this.demoMode || !debugLog.enabled) return;
+    const hits = this.plan.feed({
+      t: Date.now(), speed: t.speed, gear: t.speedMode + 1, drive: t.twoWheelDrive ? '2wd' : '1wd',
+      mode: this.gearbox.mode === 'Open' ? 'auto' : 'manual', cruising: !!t.cruisingStatus, brake: !!t.brake, unit: t.unit, ebrake: t.ebrake,
+    });
+    if (!hits.length) return;
+    saveDone(this.plan);
+    for (const i of hits) {
+      const s = this.plan.steps[i];
+      debugLog.log('plan', `step ${i + 1}: ${this.plan.done[i]}/${s.count} ${s.text}`);
+      if (this.plan.done[i] <= s.count) this._toast(`Step ${i + 1}: ${this.plan.done[i]} of ${s.count}${this.plan.done[i] === s.count ? ' ✓' : ''}`);
+    }
+    this._renderPlan();
+  }
+
+  _showPlan(on) {
+    const r = this._refs;
+    if (!r.planPanel) return;
+    r.planPanel.hidden = !on;
+    r.planBtn?.setAttribute?.('aria-expanded', String(on));
+    if (on) this._renderPlan();
+  }
+
+  _renderPlan() {
+    const r = this._refs;
+    const p = this.plan;
+    if (r.planBtn) r.planBtn.textContent = p ? `Plan ${p.finished}/${p.steps.length}` : 'Plan';
+    if (!r.planPanel || r.planPanel.hidden || typeof document === 'undefined') return;
+    r.planName.textContent = p ? p.name : 'No test plan loaded';
+    r.planResetBtn.hidden = !p;
+    r.planList.replaceChildren(...(p ? p.steps : []).map((s, i) => {
+      const ok = p.done[i] >= s.count;
+      const li = document.createElement('li');
+      const text = document.createElement('span');
+      const n = document.createElement('b');
+      li.className = ok ? 'done' : '';
+      text.textContent = `${i + 1}. ${s.text}`;
+      n.textContent = `${ok ? '✓ ' : ''}${Math.min(p.done[i], s.count)}/${s.count}`;
+      li.append(text, n);
+      return li;
+    }));
+  }
+
+  // Marker in the debug log. It is saved at the tap; the text is optional, because the rider may not be able to type.
+  _addMarker() {
+    this._closeMarker();
+    const r = this._refs;
+    const t = this._lastTelemetry;
+    const x = this._lastExtended;
+    this._markN = debugLog.lines.filter((l) => l.includes(' [mark] marker ')).length + 1;
+    debugLog.log('mark', `marker ${this._markN}`, {
+      ...(t ? { speed: t.speed, gps: this._gpsKmh(), mode: t.speedMode, drive: t.twoWheelDrive ? '2wd' : '1wd', cruising: !!t.cruisingStatus } : {}),
+      ...(x ? { W: x.power, A: x.current } : {}),
+      gearboxMode: this.gearbox.mode,
+    });
+    if (r.markLabel) r.markLabel.textContent = `Marker ${this._markN} saved`;
+    r.markText.value = '';
+    r.markForm.hidden = false;
+    this._markTimer = setTimeout(() => this._closeMarker(), MARK_TEXT_MS);
+    this._markTimer.unref?.();
+  }
+
+  _closeMarker() {
+    clearTimeout(this._markTimer);
+    if (this._markN == null) return;
+    const n = this._markN;
+    this._markN = null; // first: hiding a focused field can fire blur again
+    const text = (this._refs.markText.value || '').trim();
+    if (text) debugLog.log('mark', `text for marker ${n}: ${text}`);
+    this._refs.markForm.hidden = true;
+  }
+
   // Debug log card in Settings + page lifecycle events that often explain BLE drops.
   _wireDebug() {
     const r = this._refs;
@@ -1725,11 +1880,28 @@ export class Dashboard {
         r.debugToggleBtn.setAttribute?.('aria-pressed', String(debugLog.enabled));
         r.debugToggleBtn.classList?.toggle('active', debugLog.enabled);
       }
+      if (r.markBtn) r.markBtn.hidden = !debugLog.enabled;
+      if (r.planBtn && r.planBtn.hidden !== !debugLog.enabled) { r.planBtn.hidden = !debugLog.enabled; if (r.planBtn.hidden) this._showPlan(false); }
       if (r.debugInfo) r.debugInfo.textContent = `${debugLog.lines.length} lines kept on this device`;
     };
     if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
     if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
     if (r.debugClearBtn) r.debugClearBtn.addEventListener('click', () => debugLog.clear());
+    this.plan = loadPlan();
+    if (r.planBtn && r.planPanel) {
+      r.planBtn.addEventListener('click', () => this._showPlan(r.planPanel.hidden));
+      r.planCloseBtn?.addEventListener('click', () => this._showPlan(false));
+      r.planResetBtn?.addEventListener('click', () => {
+        if (this.plan && window.confirm('Set all counts of the test plan to 0?')) this.loadTestPlan({ name: this.plan.name, steps: this.plan.steps });
+      });
+      this._renderPlan();
+    }
+    if (r.markBtn && r.markForm && r.markText) {
+      r.markBtn.addEventListener('click', () => this._addMarker());
+      r.markText.addEventListener('focus', () => clearTimeout(this._markTimer));
+      r.markText.addEventListener('blur', () => this._closeMarker()); // keyboard closed or tapped elsewhere: keep the text
+      r.markForm.addEventListener('submit', (e) => { e.preventDefault(); this._closeMarker(); });
+    }
     if (r.autoLightBtn) {
       const syncAutoLight = () => {
         const on = autoLightEnabled();
