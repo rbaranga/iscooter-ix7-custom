@@ -13,7 +13,7 @@ import { rideHistoryEnabled, setRideHistoryEnabled, autoLightEnabled, setAutoLig
 import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
 import { loadPlan, storePlan, saveDone } from './testplan.js';
-import { Gearbox, DEFAULT_UP, actualSpeed } from './gearbox.js';
+import { Gearbox, DEFAULT_UP, DEFAULT_SETUP, SHIFT_SETUPS, actualSpeed } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
@@ -578,10 +578,11 @@ export class Dashboard {
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
+        this.gearbox.seq = SHIFT_SETUPS[this._shiftSetup()];
         const gb = this.gearbox.update(speed, undefined, throttle);
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
-          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
+          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { setup: this._shiftSetup(), speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
@@ -886,8 +887,19 @@ export class Dashboard {
     this._toast(`Recuperation: ${this.ebrakeLevel || 'A'}`);
   }
 
+  // Auto shift setup of the current drive mode (Settings).
+  _shiftSetup() {
+    const drive = this.driveMode === 1 ? '2wd' : '1wd';
+    const v = loadPrefs()[`shift_${drive}`];
+    return SHIFT_SETUPS[v] ? v : DEFAULT_SETUP[drive];
+  }
+
   _cruiseAllowed() {
-    return this.gearbox.mode === 'Closed' || (this._lastTelemetry?.speedMode === 3 && this.gearbox.gear === 3);
+    if (this.gearbox.mode === 'Closed') return true;
+    const t = this._lastTelemetry;
+    // Without gear 3, auto reaches gear 4 while still accelerating: cruise then comes on only from the normal gear 4 speed.
+    const early = !this.gearbox.seq.includes(2) && !t?.cruise && t?.speed < DEFAULT_UP[2];
+    return t?.speedMode === 3 && this.gearbox.gear === 3 && !early;
   }
 
   _park(parked) {
@@ -1197,7 +1209,7 @@ export class Dashboard {
       'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn', 'shift1wdSelect', 'shift2wdSelect',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1315,6 +1327,18 @@ export class Dashboard {
           this._sendControl(controls.setRidingMode(g));
         });
       }
+    }
+
+    // Auto shift setups: kept on this device, also in demo mode
+    for (const drive of ['1wd', '2wd']) {
+      const sel = r[`shift${drive}Select`];
+      if (!sel) continue;
+      const v = loadPrefs()[`shift_${drive}`];
+      sel.value = SHIFT_SETUPS[v] ? v : DEFAULT_SETUP[drive];
+      sel.addEventListener('change', () => {
+        savePrefs({ [`shift_${drive}`]: sel.value });
+        debugLog.log('ui', `shift setup ${drive} ${sel.value}`);
+      });
     }
 
     // MANUAL / AUTO gearbox pills (also switch the scooter's unit)

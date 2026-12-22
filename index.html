@@ -21,6 +21,7 @@
           <button id="initConnBtn" class="initConnBtn" type="button">Connect</button>
           <button id="initDemoBtn" class="initDemoBtn" type="button">Try Demo Mode</button>
         </div>
+        <button id="manualBtn" class="btn" type="button">Manual</button>
         <div id="initStatus" class="status" hidden></div>
         <p id="lastSeen" class="connectSub" hidden></p>
         <a id="lastSeenLink" class="coffeeLink" target="_blank" rel="noopener" hidden>Open last seen position on map</a>
@@ -445,6 +446,23 @@
         </section>
 
         <section class="card">
+          <h2 class="secTitle">Auto shift setup (experiment)</h2>
+          <p class="infoText">The gears auto mode uses. Each upshift gives a short dip in pull; fewer gears give fewer dips. A large step (1 - 4) can spin the wheel. Manual mode is not affected.</p>
+          <label class="controlRow">1WD <select id="shift1wdSelect" class="btn">
+              <option value="1234">1 - 2 - 3 - 4</option>
+              <option value="124">1 - 2 - 4</option>
+              <option value="134">1 - 3 - 4</option>
+              <option value="14">1 - 4</option>
+            </select></label>
+          <label class="controlRow">2WD <select id="shift2wdSelect" class="btn">
+              <option value="1234">1 - 2 - 3 - 4</option>
+              <option value="124">1 - 2 - 4</option>
+              <option value="134">1 - 3 - 4</option>
+              <option value="14">1 - 4</option>
+            </select></label>
+        </section>
+
+        <section class="card">
           <h2 class="secTitle">Alerts</h2>
           <p class="infoText">Vibration, sound and notification on this phone. Works while the app is open; a web app cannot watch in the background.</p>
           <div class="controlRow">
@@ -561,6 +579,11 @@
     </section>
   </div>
 
+  <dialog id="manualDialog" class="manualDialog" aria-label="Manual">
+    <form method="dialog"><button class="btn">Close</button></form>
+    <iframe id="manualFrame" title="Manual" src="./manual.html" loading="lazy"></iframe>
+  </dialog>
+
   <script type="module">
     import { Ble } from './app/ble.js';
     import { Simulator } from './app/simulator.js';
@@ -570,6 +593,7 @@
     const sim = new Simulator();
     const dash = new Dashboard({ ble, simulator: sim });
     dash.init();
+    document.getElementById('manualBtn').addEventListener('click', () => document.getElementById('manualDialog').showModal());
     window.__ix7 = { ble, dash }; // handle for remote debugging (chrome://inspect)
 
     // Service worker registration (PWA offline)

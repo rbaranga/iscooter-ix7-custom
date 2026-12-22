@@ -16,6 +16,10 @@
 // Open shifting requires an active BLE connection + wake lock (set via
 // setConnectionState / setWakeLock); otherwise gear 0 is held.
 
+// Auto shift setups for experiments (Settings). Key = gears used, as the rider counts them.
+export const SHIFT_SETUPS = { 1234: [0, 1, 2, 3], 124: [0, 1, 3], 134: [0, 2, 3], 14: [0, 3] };
+export const DEFAULT_SETUP = { '1wd': '1234', '2wd': '124' };
+
 export const DEFAULT_UP = [5.0, 9.0, 14.0]; // upshift from gear 0, 1, 2
 const DEFAULT_DOWN = [3.5, 7.5, 10.5]; // always-on downshift points to gear 0, 1, 2 (indexed by from-1)
 const SLOW_HYST = 1.0;                 // while slowing: downshift at upshift point - this (km/h).
@@ -60,6 +64,7 @@ export class Gearbox {
     this._overSince = null; // since when the speed is above the gear's cap (gear too low)
     this.connected = false;
     this.wakeLock = false;
+    this.seq = SHIFT_SETUPS[1234]; // gears auto mode uses; fewer gears = fewer upshift dips
     this.now = now;
   }
 
@@ -68,6 +73,8 @@ export class Gearbox {
   setConnectionState(connected) { this.connected = !!connected; }
   setWakeLock(on) { this.wakeLock = !!on; }
   // Take over the gear the scooter reports (used when it keeps disagreeing with the one we sent).
+  _next(g) { return this.seq.find((x) => x > g) ?? g; }
+  _lower(g) { return this.seq.findLast((x) => x < g) ?? 0; }
   adopt(gear, now = this._now()) {
     this.gear = Math.max(0, Math.min(3, Math.trunc(gear)));
     this.lastShift = now;
@@ -127,8 +134,8 @@ export class Gearbox {
 
     // Should the gear drop below `g` (g >= 1)?
     const coast = this._decel < COAST_DECEL ? COAST_BELOW : 0;
-    const dropBelow = (g) => predicted <= down[g - 1] - coast ||
-      (slowing && this._decel >= HYST_DECEL && predicted <= up[g - 1] - SLOW_HYST);
+    const dropBelow = (g) => predicted <= down[this._lower(g)] - coast ||
+      (slowing && this._decel >= HYST_DECEL && predicted <= up[this._lower(g)] - SLOW_HYST);
 
     if (canShift) {
       const sinceShift = now - this.lastShift;
@@ -141,7 +148,7 @@ export class Gearbox {
       if (over && now - this._overSince >= REMATCH_MS && sinceShift >= REMATCH_MS) {
         this._overSince = null;
         let target = this.gear;
-        while (target < 3 && speedKmh >= up[target]) target++;
+        while (target < 3 && speedKmh >= up[target]) target = this._next(target);
         if (target > this.gear) {
           this.gear = target;
           this.lastShift = now;
@@ -152,11 +159,11 @@ export class Gearbox {
       const wantsUp = speedKmh >= up[this.gear] && !slowing && throttle !== false;
       const upDwell = this.lastDir < 0 ? UP_AFTER_DOWN_MS : DWELL_MS;
       if (this.gear < 3 && sinceShift >= upDwell && wantsUp) {
-        this.gear++;
+        this.gear = this._next(this.gear);
         this.lastShift = now;
         this.lastDir = 1;
       } else if (this.gear > 0 && sinceShift >= downDwell && dropBelow(this.gear)) {
-        while (this.gear > 0 && dropBelow(this.gear)) this.gear--; // may skip gears
+        while (this.gear > 0 && dropBelow(this.gear)) this.gear = this._lower(this.gear); // may skip gears
         this.lastShift = now;
         this.lastDir = -1;
       }

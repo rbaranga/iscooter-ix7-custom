@@ -100,7 +100,7 @@ Each step has `text`, `count` and a `type`:
 | `coast` | the speed falls from `from` or more to `to` or less, without cruise control or brake | `from`, `to`, `maxSeconds` (optional) |
 | `cruise-end` | active cruise control ends | `by`: `gear` (gear button: drop to gear 1), `unit`, `drive` or `brake`; `minSpeed`, `maxSpeed` (all optional) |
 
-Scooter controls: the km/h-mph button selects auto (km/h) or manual (mph); the app always shows km/h. Two light switches within 5 s select the next recuperation level (A, 1, 2, 3). In auto mode the app keeps cruise control off below gear 4.
+Scooter controls: the km/h-mph button selects auto (km/h) or manual (mph); the app always shows km/h. Two light switches within 5 s select the next recuperation level (A, 1, 2, 3). In auto mode the app keeps cruise control off below gear 4. Settings -> *Auto shift setup* selects the gears auto uses per drive mode (1-2-3-4, 1-2-4, 1-3-4, 1-4; default 1WD 1-2-3-4, 2WD 1-2-4). Without gear 3, cruise control comes on only from 14 km/h. The connect screen opens the user manual (`manual.html`).
 
 Optional conditions for every type: `drive` (`1wd`, `2wd`), `mode` (`auto`, `manual`), `gear` (1 to 4), `ebrake` (0 to 3).
 

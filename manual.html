@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iX7 Pro DE — Manual</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 0 16px 48px; background: #070b0f; color: #e8eef2; font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin-inline: auto; }
+  h1 { font-size: 24px; } h2 { font-size: 19px; margin-top: 32px; color: #00f5a0; } h3 { font-size: 16px; margin-bottom: 4px; }
+  a { color: #00f5a0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-bottom: 1px solid #22323c; }
+  .warn { border-left: 3px solid #ff6b6b; padding-left: 10px; }
+</style>
+</head>
+<body>
+<h1>iX7 Pro cockpit: manual</h1>
+<nav><a href="#connect">Connect</a> · <a href="#screen">Main screen</a> · <a href="#gears">Gears</a> · <a href="#cruise">Cruise and brake</a> · <a href="#settings">Settings</a> · <a href="#tests">Markers and tests</a> · <a href="#safety">Safety</a></nav>
+
+<h2 id="connect">Connect</h2>
+<p>Use Chrome on Android with Bluetooth on. Tap <b>Connect</b> and select the scooter. Tap <b>Cancel</b> to stop an attempt. If the link drops, the app connects again by itself.</p>
+<p><b>Try Demo Mode</b> runs a simulated scooter. Extra buttons accelerate and brake.</p>
+<p>The app asks for the location. It needs GPS speed: the scooter never reports more than the limit of its gear.</p>
+<p>Keep the app visible. Auto shifting needs the screen to stay on. The app can be installed from the Chrome menu and also opens without internet.</p>
+
+<h2 id="screen">Main screen</h2>
+<table>
+<tr><th>Item</th><th>What it does</th></tr>
+<tr><td>Speed gauge</td><td>Speed in km/h. The inner arc shows green for acceleration, red for slowing.</td></tr>
+<tr><td>Temperature bar</td><td>Motor temperature. A snowflake shows below 10 °C, a warning above 80 °C.</td></tr>
+<tr><td>Headlight (top)</td><td>Light on or off.</td></tr>
+<tr><td>Lock (top)</td><td>Temporary lock and unlock. One tap, no PIN.</td></tr>
+<tr><td>Cruise (bottom left)</td><td>Cruise control feature on or off.</td></tr>
+<tr><td>E-brake (bottom right)</td><td>Regen brake level: A, 1, 2, 3.</td></tr>
+<tr><td>A / M</td><td>Automatic or manual gears.</td></tr>
+<tr><td>1WD / 2WD</td><td>One or two motors. A change cuts the power for a moment.</td></tr>
+<tr><td>Gear gate 1 to 4</td><td>Tap a number to select that gear. This also selects manual mode.</td></tr>
+<tr><td>Status (bottom left)</td><td>Connect or disconnect. In demo mode: exit the demo.</td></tr>
+<tr><td>Cards</td><td>Battery voltage, current, power and estimated range.</td></tr>
+</table>
+<p>A red banner shows a scooter fault code. The app shows the number only.</p>
+
+<h3>Controls on the scooter</h3>
+<table>
+<tr><td>km/h - mph button</td><td>km/h selects automatic, mph selects manual. The app always shows km/h.</td></tr>
+<tr><td>Light switched twice within 5 s</td><td>Next regen brake level.</td></tr>
+<tr><td>Gear button</td><td>In manual mode the app follows the gear.</td></tr>
+</table>
+
+<h2 id="gears">Gears and automatic shifting</h2>
+<table>
+<tr><th>Gear</th><th>Speed limit</th></tr>
+<tr><td>1 Walk</td><td>6 km/h</td></tr>
+<tr><td>2 Eco</td><td>10 km/h</td></tr>
+<tr><td>3 Race</td><td>15 km/h</td></tr>
+<tr><td>4 Sport</td><td>20 km/h</td></tr>
+</table>
+<p>A higher gear also gives more power. In automatic mode the app shifts up at 5, 9 and 14 km/h, only with throttle and not while you slow down. It shifts down when you slow down, and goes to gear 1 at standstill.</p>
+
+<h3>Shift setups (experiment)</h3>
+<p>In <b>Settings → Auto shift setup</b>, select the gears for 1WD and for 2WD. The choice stays on this phone.</p>
+<table>
+<tr><th>Setup</th><th>Upshifts</th><th>Note</th></tr>
+<tr><td>1-2-3-4</td><td>at 5, 9, 14 km/h</td><td>Default in 1WD. Smallest power steps.</td></tr>
+<tr><td>1-2-4</td><td>at 5, 9 km/h</td><td>Default in 2WD. One large dip less.</td></tr>
+<tr><td>1-3-4</td><td>at 5, 14 km/h</td><td></td></tr>
+<tr><td>1-4</td><td>at 5 km/h</td><td>One shift only. Strong power step: the wheel can spin.</td></tr>
+</table>
+<p>To compare setups: flat road, full throttle from standstill, a few runs each, with a marker before each run. Change the setup only at standstill.</p>
+
+<h2 id="cruise">Cruise control and brake</h2>
+<p>The cruise button stores your choice. In automatic mode the app switches the feature on only in gear 4, so that it cannot engage while you accelerate. With a setup without gear 3, it comes on only from 14 km/h. In manual mode there is no limit.</p>
+<p>Use the brake or the throttle to end active cruise control.</p>
+<p class="warn">Cruise control does not hold the speed limit of a gear downhill. The scooter display can show 6 km/h while you go much faster.</p>
+
+<h2 id="settings">Settings</h2>
+<h3>Status and firmware</h3>
+<p>Connection state, wake lock, firmware data, app version.</p>
+<h3>Alerts</h3>
+<p><b>Alarm alert</b> (on by default): the phone vibrates, sounds and notifies when the locked scooter is moved. <b>Test alert</b> checks it. It works only while the app is open.</p>
+<h3>Ride (phone sensors)</h3>
+<p><b>Record ride</b> measures distance, time, speed, climb and smoothness. <b>Download CSV</b> saves it. <b>Record raw motion</b> saves all sensor samples; they are kept in memory only, so save them before you close or reload the app.</p>
+<h3>Ride history</h3>
+<p>Off by default. Keeps the newest 30 rides on this phone, with the route and GPX export. Delete one ride or all.</p>
+<h3>Find my scooter</h3>
+<p>Saves the phone position when the link is lost by accident. Open the map from the connect screen or Settings.</p>
+<h3>Auto light</h3>
+<p>Off by default. Switches the headlight on once at sunset and before sunrise. It never switches it off.</p>
+<h3>Restore state</h3>
+<p>Off by default. After a connect, restores light, drive mode, cruise, regen level and A/M mode.</p>
+<h3>Extended telemetry</h3>
+<p>Trip, odometer, range, consumption, motor temperature and switch states.</p>
+
+<h2 id="tests">Markers, debug log and test plan</h2>
+<p><b>Debug log</b> (Settings) records events on this phone, newest 3000 lines. <b>Download</b> saves them.</p>
+<p>With the log on, the flag button sets a marker with time, speed, gear and power. Add text within 3 s if you want.</p>
+<p>If a test plan is loaded, the <b>Plan</b> button shows the tests. The app counts a test when the scooter data shows it.</p>
+
+<h2 id="safety">Safety</h2>
+<p class="warn">German approval (ABE P668*00): maximum 20 km/h on public roads. Obey local rules. Set up the app while you stand still.</p>
+</body>
+</html>

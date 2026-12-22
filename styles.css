@@ -1490,3 +1490,9 @@ a.btn[hidden] { display: none; }
 .rideRow { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .rideRow > span { font-size: 0.9em; }
 .routeSvg { width: 120px; height: 72px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Manual layer over the connect screen */
+.manualDialog { width: min(100vw, 640px); height: var(--appH, 100dvh); max-width: 100vw; max-height: var(--appH, 100dvh); padding: max(8px, env(safe-area-inset-top)) 0 0; border: 0; background: #070b0f; color: #fff; }
+.manualDialog[open] { display: flex; flex-direction: column; }
+.manualDialog form { display: flex; justify-content: flex-end; padding: 0 12px 8px; }
+.manualDialog iframe { flex: 1; width: 100%; border: 0; }

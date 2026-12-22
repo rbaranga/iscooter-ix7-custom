@@ -991,7 +991,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(!html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v35'"));
+  assert.ok(sw.includes("'ix7pro-de-v36'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1793,9 +1793,9 @@ test('Dashboard: in manual mode the gearbox follows a gear the rider selects on 
 
 const scooter = (dash, gps) => (o = {}) => {
   gps.now += o.ms ?? 700;
-  const { gear = 3, unit = 0, lights = 0, cruise = false, ebrake = 0 } = o;
+  const { gear = 3, unit = 0, lights = 0, cruise = false, ebrake = 0, speed = gear === 3 ? 16 : 5, twoWheelDrive = false } = o;
   gps.fix(10);
-  dash._onTelemetry({ telemetry: { lights, speed: gear === 3 ? 16 : 5, battery: 90, speedLimit: 20, speedMode: gear, unit, cruise, ebrake }, extended: { power: 0, current: 0, voltage: 48, motorTemp: 20 } });
+  dash._onTelemetry({ telemetry: { lights, speed, twoWheelDrive, battery: 90, speedLimit: 20, speedMode: gear, unit, cruise, ebrake }, extended: { power: 0, current: 0, voltage: 48, motorTemp: 20 } });
 };
 const recorded = (dash) => { const sent = []; dash._sendControl = async (c) => { sent.push([c.cmd, c.payload[0], c.payload[1]]); return true; }; return (cmd) => sent.filter((x) => x[0] === cmd).map((x) => (cmd === 0x33 ? x[2] : x[1])); };
 
@@ -1833,6 +1833,18 @@ test('Dashboard: two light switches on the scooter within 5 s select the next re
   rx({ lights: 0x18, ebrake: 1 });
   rx({ ms: 3500, ebrake: 1 });
   assert.deepEqual(sent(0x37), [1], 'a switch from the app does not count');
+}));
+
+test('Dashboard: in 2WD, cruise control comes on in gear 4 only from 14 km/h', () => withGps(async ({ gps, dash }) => {
+  gps.link(true);
+  const sent = recorded(dash), rx = scooter(dash, gps);
+  const two = { twoWheelDrive: true };
+  dash._cruiseWanted = dash._cruiseParked = true;
+  dash.gearbox.adopt(3, gps.now);
+  rx({ ...two, speed: 10, ms: 2000 });
+  assert.deepEqual(sent(0x38), []);
+  rx({ ...two, speed: 14, ms: 2000 });
+  assert.deepEqual(sent(0x38), [5]);
 }));
 
 test('Dashboard: auto mode keeps cruise control off below gear 4, and on again in gear 4', () => withGps(async ({ gps, dash, map }) => {
