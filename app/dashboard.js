@@ -582,7 +582,7 @@ export class Dashboard {
         const gb = this.gearbox.update(speed, undefined, throttle);
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
-          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
+          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { downWait: this.gearbox.longDownWait ? 2.5 : 1.5, speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
@@ -1205,7 +1205,7 @@ export class Dashboard {
       'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn', 'downWaitBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1848,6 +1848,7 @@ export class Dashboard {
     const hits = this.plan.feed({
       t: Date.now(), speed: t.speed, gear: t.speedMode + 1, drive: t.twoWheelDrive ? '2wd' : '1wd',
       mode: this.gearbox.mode === 'Open' ? 'auto' : 'manual', cruising: !!t.cruisingStatus, brake: !!t.brake, unit: t.unit, ebrake: t.ebrake,
+      downWait: this.gearbox.longDownWait ? 2.5 : 1.5,
     });
     if (!hits.length) return;
     saveDone(this.plan);
@@ -1960,6 +1961,23 @@ export class Dashboard {
         syncAutoLight();
       });
       syncAutoLight();
+    }
+
+    if (r.downWaitBtn) {
+      const syncDownWait = () => {
+        const on = loadPrefs().longDownWait === true;
+        this.gearbox.longDownWait = on;
+        if (this.simulator?.gearbox) this.simulator.gearbox.longDownWait = on;
+        r.downWaitBtn.textContent = `Longer downshift wait: ${on ? 'ON' : 'off'}`;
+        r.downWaitBtn.setAttribute?.('aria-pressed', String(on));
+        r.downWaitBtn.classList?.toggle('active', on);
+      };
+      r.downWaitBtn.addEventListener('click', () => {
+        savePrefs({ longDownWait: loadPrefs().longDownWait !== true });
+        syncDownWait();
+        debugLog.log('ui', `longer downshift wait ${this.gearbox.longDownWait ? 'on' : 'off'}`);
+      });
+      syncDownWait();
     }
 
     if (r.restoreStateBtn) {

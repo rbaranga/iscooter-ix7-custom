@@ -85,3 +85,10 @@ test('the plans in testplans/ are valid', () => {
   const dir = new URL('../testplans/', import.meta.url);
   for (const f of readdirSync(dir)) checkPlan(JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
 });
+
+test('downWait: a step counts only with its setting of the downshift wait', () => {
+  const s = (downWait) => ({ text: 'c', type: 'coast', from: 17, to: 9, downWait, count: 1 });
+  const samples = v(18, 14, 8).map((x) => ({ ...x, downWait: 2.5 }));
+  assert.deepEqual(run([s(1.5), s(2.5)], samples), [0, 1]);
+  assert.throws(() => checkPlan({ steps: [s(2)] }), /downWait/);
+});

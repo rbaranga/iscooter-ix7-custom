@@ -209,3 +209,21 @@ test('actualSpeed: GPS counts only when the scooter speed sits at the limit of i
   assert.equal(actualSpeed(20, 3, 24), 24, 'downhill in the top gear');
   assert.equal(actualSpeed(6, 0, null), 6, 'no GPS');
 });
+
+test('Open: longer downshift wait (test setting): 2.5 s between downshifts above 4.5 km/h, 1.5 s below, default unchanged', () => {
+  // second downshift `ms` after a first one, at a speed far below the next point
+  const second = (on, gear, speed, ms) => {
+    const g = gearboxInGear(gear);
+    g.longDownWait = on; g.lastShift = 0; g.lastDir = -1;
+    return g.update(speed, ms).gear;
+  };
+  assert.equal(new Gearbox().longDownWait, false, 'off by default');
+  assert.equal(second(false, 2, 6, 1500), 1);
+  assert.equal(second(true, 2, 6, 1500), 2, 'waits');
+  assert.equal(second(true, 2, 6, 2499), 2);
+  assert.equal(second(true, 2, 6, 2500), 1);
+  assert.equal(second(true, 1, 2, 1500), 0, 'at walking speed the drop to gear 0 is not delayed (slow start)');
+  const g = gearboxInGear(2);
+  g.longDownWait = true; g.lastShift = 0; g.lastDir = 1;
+  assert.equal(g.update(6, 700).gear, 1, 'after an upshift the short wait stays');
+});

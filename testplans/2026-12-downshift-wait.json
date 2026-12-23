@@ -1,0 +1,9 @@
+{
+  "name": "Downshift wait: off against on",
+  "steps": [
+    { "text": "Switch OFF: accelerate to 18, let it roll to 8 without brake, then accelerate again. Change the switch after each run. Score the run when you stop", "type": "coast", "mode": "auto", "downWait": 1.5, "from": 17, "to": 9, "count": 5 },
+    { "text": "Switch ON: the same run on the same road, same drive mode", "type": "coast", "mode": "auto", "downWait": 2.5, "from": 17, "to": 9, "count": 5 },
+    { "text": "Switch OFF: slow start from standstill to 10", "type": "pull", "mode": "auto", "downWait": 1.5, "from": 1, "to": 10, "count": 3 },
+    { "text": "Switch ON: slow start from standstill to 10", "type": "pull", "mode": "auto", "downWait": 2.5, "from": 1, "to": 10, "count": 3 }
+  ]
+}

@@ -102,7 +102,8 @@ Each step has `text`, `count` and a `type`:
 
 Scooter controls: the km/h-mph button selects auto (km/h) or manual (mph); the app always shows km/h. Two light switches within 5 s select the next recuperation level (A, 1, 2, 3). In auto mode the app keeps cruise control off below gear 4. The connect screen opens the user manual (`manual.html`).
 
-Optional conditions for every type: `drive` (`1wd`, `2wd`), `mode` (`auto`, `manual`), `gear` (1 to 4), `ebrake` (0 to 3).
+Optional conditions for every type: `drive` (`1wd`, `2wd`), `mode` (`auto`, `manual`), `gear` (1 to 4), `ebrake` (0 to 3),
+`downWait` (1.5 or 2.5: *Longer downshift wait* off or on).
 
 Ride history is off by default: switch on *Record ride history* in Settings.
 
