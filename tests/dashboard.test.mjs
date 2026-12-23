@@ -991,7 +991,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(!html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v38'"));
+  assert.ok(sw.includes("'ix7pro-de-v39'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1926,7 +1926,7 @@ test('Dashboard: a lost unit write is sent once more; after that the scooter dec
   assert.deepEqual(sent(0x3c), [1, 1]);
 }));
 
-test('Dashboard: longer downshift wait is off by default, switches both gearboxes, survives a restart and is in the shift log', async () => {
+test('Dashboard: sooner downshift is off by default, switches both gearboxes, survives a restart and is in the shift log', async () => {
   const prevStore = globalThis.localStorage;
   const mem = new Map();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) } });
@@ -1935,33 +1935,33 @@ test('Dashboard: longer downshift wait is off by default, switches both gearboxe
       const { map, doc } = makeMockDomFromHtml();
       const dash = new Dashboard({ el: doc, simulator: new Simulator() });
       dash.init();
-      return { dash, btn: map.get('downWaitBtn') };
+      return { dash, btn: map.get('soonDownBtn') };
     };
     const a = start();
     assert.match(a.btn.textContent, /off$/);
-    assert.equal(a.dash.gearbox.longDownWait, false);
+    assert.equal(a.dash.gearbox.soonDown, false);
     await a.btn.dispatch('click');
     assert.match(a.btn.textContent, /ON$/);
-    assert.equal(a.dash.gearbox.longDownWait, true);
-    assert.equal(a.dash.simulator.gearbox.longDownWait, true);
+    assert.equal(a.dash.gearbox.soonDown, true);
+    assert.equal(a.dash.simulator.gearbox.soonDown, true);
     const b = start();
-    assert.equal(b.dash.gearbox.longDownWait, true, 'kept after a restart');
+    assert.equal(b.dash.gearbox.soonDown, true, 'kept after a restart');
     await b.btn.dispatch('click');
-    assert.equal(b.dash.gearbox.longDownWait, false);
+    assert.equal(b.dash.gearbox.soonDown, false);
   } finally {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: prevStore });
   }
 });
 
-test('Dashboard: every automatic shift logs the downshift wait in use', () => withGps(async ({ gps, dash }) => {
+test('Dashboard: every automatic shift logs if the sooner downshift is on', () => withGps(async ({ gps, dash }) => {
   gps.link(true);
   recorded(dash);
   const rx = scooter(dash, gps), logged = [], orig = debugLog.log;
-  debugLog.log = (cat, msg, data) => { if (cat === 'gear' && /^\d -> \d$/.test(msg)) logged.push(data.downWait); };
+  debugLog.log = (cat, msg, data) => { if (cat === 'gear' && /^\d -> \d$/.test(msg)) logged.push(data.soonDown); };
   try {
-    dash.gearbox.longDownWait = true;
+    dash.gearbox.soonDown = true;
     dash.gearbox.adopt(3, gps.now - 5000);
     rx({ gear: 2, speed: 8 });
   } finally { debugLog.log = orig; }
-  assert.deepEqual(logged, [2.5]);
+  assert.deepEqual(logged, [true]);
 }));

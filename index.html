@@ -447,9 +447,9 @@
 
         <section class="card">
           <h2 class="secTitle">Auto shift test</h2>
-          <p class="infoText">When on, automatic mode waits 2.5 s between two downshifts above 4.5 km/h, instead of 1.5 s. This gives fewer gear changes when you slow down and accelerate again. The start from standstill does not change. Off by default.</p>
+          <p class="infoText">When on, automatic mode shifts down sooner while you roll without power: 0.7 s between two downshifts instead of 1.5 s, and 1 km/h earlier when you slow down gently. The lower gear is then ready when you apply power again. With power applied, nothing changes. Off by default.</p>
           <div class="controlRow">
-            <button id="downWaitBtn" class="btn" type="button" aria-pressed="false">Longer downshift wait: off</button>
+            <button id="soonDownBtn" class="btn" type="button" aria-pressed="false">Sooner downshift: off</button>
           </div>
         </section>
 

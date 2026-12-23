@@ -86,9 +86,9 @@ test('the plans in testplans/ are valid', () => {
   for (const f of readdirSync(dir)) checkPlan(JSON.parse(readFileSync(new URL(f, dir), 'utf8')));
 });
 
-test('downWait: a step counts only with its setting of the downshift wait', () => {
-  const s = (downWait) => ({ text: 'c', type: 'coast', from: 17, to: 9, downWait, count: 1 });
-  const samples = v(18, 14, 8).map((x) => ({ ...x, downWait: 2.5 }));
-  assert.deepEqual(run([s(1.5), s(2.5)], samples), [0, 1]);
-  assert.throws(() => checkPlan({ steps: [s(2)] }), /downWait/);
+test('soonDown: a step counts only with its position of the sooner downshift switch', () => {
+  const s = (soonDown) => ({ text: 'c', type: 'coast', from: 17, to: 9, soonDown, count: 1 });
+  const samples = v(18, 14, 8).map((x) => ({ ...x, soonDown: true }));
+  assert.deepEqual(run([s(false), s(true)], samples), [0, 1]);
+  assert.throws(() => checkPlan({ steps: [s(2)] }), /soonDown/);
 });

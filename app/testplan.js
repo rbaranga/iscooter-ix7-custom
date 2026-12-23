@@ -6,7 +6,7 @@
 //  coast       speed falls from >= `from` to <= `to` km/h without the brake
 //  cruise-end  active cruise control ends; `by`: 'gear' (the scooter's gear button: drop to gear 1), 'unit', 'drive', 'brake'
 // Conditions for every type (optional): drive '1wd'|'2wd', mode 'auto'|'manual', gear 1-4, ebrake 0-3,
-// downWait 1.5|2.5 (seconds; the switch "Longer downshift wait").
+// soonDown true|false (the switch "Sooner downshift").
 
 const PLAN_KEY = 'ix7.testplan';
 const DONE_KEY = 'ix7.testplan.done';
@@ -16,7 +16,7 @@ const CAUSE_WINDOW_MS = 1500; // the cause of a cruise end shows up to this long
 
 const ONE_OF = {
   type: ['pull', 'coast', 'cruise-end'], by: ['gear', 'unit', 'drive', 'brake'],
-  drive: ['1wd', '2wd'], mode: ['auto', 'manual'], gear: [1, 2, 3, 4], ebrake: [0, 1, 2, 3], downWait: [1.5, 2.5],
+  drive: ['1wd', '2wd'], mode: ['auto', 'manual'], gear: [1, 2, 3, 4], ebrake: [0, 1, 2, 3], soonDown: [false, true],
 };
 const NUMBERS = ['from', 'to', 'maxSeconds', 'minSpeed', 'maxSpeed'];
 
@@ -63,7 +63,7 @@ export class TestPlan {
   }
 
   _conditions(s, x) {
-    return ['drive', 'mode', 'gear', 'ebrake', 'downWait'].every((k) => s[k] === undefined || s[k] === x[k]);
+    return ['drive', 'mode', 'gear', 'ebrake', 'soonDown'].every((k) => s[k] === undefined || s[k] === x[k]);
   }
 
   _feedRun(s, i, x) {
