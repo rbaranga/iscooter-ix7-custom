@@ -13,7 +13,7 @@ import { rideHistoryEnabled, setRideHistoryEnabled, autoLightEnabled, setAutoLig
 import { isDark, darkPeriodKey, localDateKey } from './sun.js';
 import { Telemetry, faultText } from './telemetry.js';
 import { loadPlan, storePlan, saveDone } from './testplan.js';
-import { Gearbox, DEFAULT_UP, DEFAULT_SETUP, SHIFT_SETUPS, actualSpeed } from './gearbox.js';
+import { Gearbox, DEFAULT_UP, actualSpeed } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
@@ -104,6 +104,7 @@ const reduceMotion = () => typeof matchMedia === 'function' && !!matchMedia('(pr
 // Idle readings from the real scooter are about 0.1 A / 5 W, so "throttle" needs clearly more.
 const THROTTLE_W = 20;
 const THROTTLE_A = 0.5;
+const CRUISE_REPEAT_MS = 3000; // the scooter can take 2.4 s to show "cruise off" (ride 2026-12-23); an earlier repeat gets no reply
 const MARK_TEXT_MS = 3000;    // the marker text field closes after this time without focus
 const GPS_MAX_ACC_M = 30;     // ignore GPS speed from less accurate fixes
 const GPS_MAX_AGE_MS = 2000;  // ... and older ones (median age on the 2026-12-21 ride: 0.5 s)
@@ -578,11 +579,10 @@ export class Dashboard {
         const prevGear = this.gearbox.gear;
         const ext = extended || this._lastExtended;
         const throttle = ext ? (ext.power > THROTTLE_W || ext.current > THROTTLE_A) : undefined;
-        this.gearbox.seq = SHIFT_SETUPS[this._shiftSetup()];
         const gb = this.gearbox.update(speed, undefined, throttle);
         if (gb.gear !== prevGear && this.ride.active) this.ride.stats.noteShift(Date.now(), prevGear, gb.gear, telemetry.twoWheelDrive ? '2wd' : '1wd');
         if (gb.gear !== prevGear) {
-          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { setup: this._shiftSetup(), speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
+          debugLog.log('gear', `${prevGear} -> ${gb.gear}`, { speed: telemetry.speed, gps: this._gpsKmh(), wakeLock: this.gearbox.wakeLock, sent: this.gearbox.wakeLock });
         }
         if (gb.gear !== prevGear && this.gearbox.wakeLock) {
           this._lastGearSent = Date.now();
@@ -887,19 +887,10 @@ export class Dashboard {
     this._toast(`Recuperation: ${this.ebrakeLevel || 'A'}`);
   }
 
-  // Auto shift setup of the current drive mode (Settings).
-  _shiftSetup() {
-    const drive = this.driveMode === 1 ? '2wd' : '1wd';
-    const v = loadPrefs()[`shift_${drive}`];
-    return SHIFT_SETUPS[v] ? v : DEFAULT_SETUP[drive];
-  }
-
   _cruiseAllowed() {
     if (this.gearbox.mode === 'Closed') return true;
     const t = this._lastTelemetry;
-    // Without gear 3, auto reaches gear 4 while still accelerating: cruise then comes on only from the normal gear 4 speed.
-    const early = !this.gearbox.seq.includes(2) && !t?.cruise && t?.speed < DEFAULT_UP[2];
-    return t?.speedMode === 3 && this.gearbox.gear === 3 && !early;
+    return t?.speedMode === 3 && this.gearbox.gear === 3;
   }
 
   _park(parked) {
@@ -924,13 +915,18 @@ export class Dashboard {
       else if (!this._cruiseParked) this._cruiseWanted = false;
     }
     // not before the last command has had time to show: else an old "on" unparks, and the "off" that follows is taken as the rider's
-    if (on && this._cruiseParked && this._cruiseAllowed() && Date.now() - (this._cruiseSentAt || 0) > 1500) this._park(false);
+    if (on && this._cruiseParked && this._cruiseAllowed() && Date.now() - (this._cruiseSentAt || 0) > (this._cruiseSentTarget === false ? CRUISE_REPEAT_MS : 1500)) this._park(false);
     this.cruiseOn = this._cruiseWanted;
     if (!this._cruiseWanted || this._restorePending) return;
     const target = this._cruiseAllowed();
-    if (on === target || Date.now() - (this._cruiseSentAt || 0) <= 1500) return;
+    if (on === target) return;
+    const wait = target === this._cruiseSentTarget ? CRUISE_REPEAT_MS : 1500;
+    if (Date.now() - (this._cruiseSentAt || 0) <= wait) return;
+    if (!target) this._park(true); // at once: a scooter that drops cruise by itself now is not the rider
+    // a gear command sent together with this one often gets no reply (ride 2026-12-23: 6 of 16, else 2 of 50)
+    if (Date.now() - (this._lastGearSent || 0) < 500) return;
     this._cruiseSentAt = Date.now();
-    if (!target) this._park(true);
+    this._cruiseSentTarget = target;
     debugLog.log('ui', `cruise feature ${target ? 'on' : 'off'} (gear ${t.speedMode + 1})`);
     this._sendControl(controls.cruise(target));
   }
@@ -1209,7 +1205,7 @@ export class Dashboard {
       'hGate', 'shiftTrail', 'shiftTrailLine', 'shiftRing', 'shiftLights', 'shifterKnob', 'shifterBall', 'gearManualBtn', 'gearAutoBtn', 'drive1wdBtn', 'drive2wdBtn',
       'mode0', 'mode1', 'mode2', 'mode3',
       'lightBtn', 'cruiseBtn', 'ebrakeBtn', 'ebrakeBadge',
-      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn', 'shift1wdSelect', 'shift2wdSelect',
+      'lockBtn', 'accelBtn', 'brakeBtn', 'debugToggleBtn', 'debugDownloadBtn', 'debugClearBtn', 'debugInfo', 'planBtn', 'planPanel', 'planName', 'planList', 'planCloseBtn', 'planResetBtn', 'markBtn', 'markForm', 'markLabel', 'markText', 'restoreStateBtn', 'alertBanner', 'alertStopBtn', 'faultBanner', 'toast', 'rideCsvBtn', 'rawMotionBtn', 'rideJerk', 'accelArc', 'guardToggleBtn', 'alertTestBtn', 'guardInfo', 'rideToggleBtn', 'rideResetBtn', 'rideDist', 'rideTime', 'rideMax', 'rideClimb', 'rideAccel', 'rideSmooth', 'rideKicks', 'rideHistory', 'rideHistoryToggleBtn', 'rideHistoryEmpty', 'rideHistoryDelAllBtn', 'lastSeen', 'lastSeenLink', 'lastSeenSettings', 'lastSeenSettingsLink', 'autoLightBtn',
     ];
     for (const id of ids) {
       const el = this.el.querySelector ? this.el.querySelector(`#${id}`) : this.el.getElementById(id);
@@ -1329,18 +1325,6 @@ export class Dashboard {
       }
     }
 
-    // Auto shift setups: kept on this device, also in demo mode
-    for (const drive of ['1wd', '2wd']) {
-      const sel = r[`shift${drive}Select`];
-      if (!sel) continue;
-      const v = loadPrefs()[`shift_${drive}`];
-      sel.value = SHIFT_SETUPS[v] ? v : DEFAULT_SETUP[drive];
-      sel.addEventListener('change', () => {
-        savePrefs({ [`shift_${drive}`]: sel.value });
-        debugLog.log('ui', `shift setup ${drive} ${sel.value}`);
-      });
-    }
-
     // MANUAL / AUTO gearbox pills (also switch the scooter's unit)
     r.gearManualBtn?.addEventListener('click', () => this._setMode(false));
     r.gearAutoBtn?.addEventListener('click', () => this._setMode(true));
@@ -1379,6 +1363,7 @@ export class Dashboard {
         this._cruiseWanted = this.cruiseOn;
         this._cruiseSentAt = Date.now();
         const send = this.cruiseOn && (this.demoMode || this._cruiseAllowed());
+        this._cruiseSentTarget = send;
         this._savePref({ cruise: this.cruiseOn });
         this._park(this.cruiseOn && !send);
         this._sendControl(controls.cruise(send));

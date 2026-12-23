@@ -991,7 +991,7 @@ test('Dashboard Settings markup: stop sign in .gaugeWrap, no speed-limit control
   assert.ok(!html.includes('limitSlider'), 'no speed-limit control any more');
   assert.ok(!html.includes('id="unitBtn"'));
   const sw = readFileSync(join(rootDir, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("'ix7pro-de-v36'"));
+  assert.ok(sw.includes("'ix7pro-de-v37'"));
 });
 
 test('Dashboard Demo mode energy flow: consume on accel, regen on release, idle at standstill', async () => {
@@ -1835,18 +1835,6 @@ test('Dashboard: two light switches on the scooter within 5 s select the next re
   assert.deepEqual(sent(0x37), [1], 'a switch from the app does not count');
 }));
 
-test('Dashboard: in 2WD, cruise control comes on in gear 4 only from 14 km/h', () => withGps(async ({ gps, dash }) => {
-  gps.link(true);
-  const sent = recorded(dash), rx = scooter(dash, gps);
-  const two = { twoWheelDrive: true };
-  dash._cruiseWanted = dash._cruiseParked = true;
-  dash.gearbox.adopt(3, gps.now);
-  rx({ ...two, speed: 10, ms: 2000 });
-  assert.deepEqual(sent(0x38), []);
-  rx({ ...two, speed: 14, ms: 2000 });
-  assert.deepEqual(sent(0x38), [5]);
-}));
-
 test('Dashboard: auto mode keeps cruise control off below gear 4, and on again in gear 4', () => withGps(async ({ gps, dash, map }) => {
   gps.link(true);
   const sent = recorded(dash), rx = scooter(dash, gps);
@@ -1882,12 +1870,47 @@ test('Dashboard: cruise comes back after the gear button, although the scooter s
   };
   f(5000, 21, 20, 3, true);
   f(400, 19, 6, 0, true);
+  f(500, 18, 6, 0, true); // after the gear command of the frame before
   assert.deepEqual(sent(0x38), [0]);
   f(700, 18, 16, 3, true);
   f(400, 18, 16, 3, false);
   f(1600, 18, 17, 3, false);
   assert.deepEqual(sent(0x38), [0, 5]);
   assert.equal(dash.cruiseOn, true);
+}));
+
+test('Dashboard: cruise commands wait 0.5 s after a gear command, and a repeat waits 3 s', () => withGps(async ({ gps, dash }) => {
+  gps.link(true);
+  const sent = recorded(dash), rx = scooter(dash, gps);
+  dash.gearbox.adopt(1, gps.now);
+  dash._lastGearSent = gps.now + 700; // a gear command in the same moment as the next frame
+  rx({ gear: 1, cruise: true });
+  assert.deepEqual(sent(0x38), [], 'not together with the gear command');
+  rx({ gear: 1, cruise: true, ms: 500 });
+  assert.deepEqual(sent(0x38), [0]);
+  rx({ gear: 1, cruise: true, ms: 2400 });
+  assert.deepEqual(sent(0x38), [0], 'the scooter can take 2.4 s to show it');
+  rx({ gear: 1, cruise: true, ms: 700 });
+  assert.deepEqual(sent(0x38), [0, 0]);
+}));
+
+test('Dashboard: the unpark wait is long after "cruise off", short after "cruise on"', () => withGps(async ({ gps, dash }) => {
+  gps.link(true);
+  const sent = recorded(dash), rx = scooter(dash, gps);
+  dash.gearbox.adopt(1, gps.now);
+  rx({ gear: 1, cruise: true });
+  dash.gearbox.adopt(3, gps.now);
+  rx({ cruise: true, ms: 2000 }); // the old "on" still shows
+  rx({ ms: 400 });
+  rx({ ms: 700 });
+  assert.deepEqual(sent(0x38), [0, 5]);
+  assert.equal(dash.cruiseOn, true);
+  rx({ cruise: true, ms: 800 });
+  rx({ cruise: true, ms: 900 });
+  rx({ ms: 300 }); // the rider switches cruise off on the scooter
+  rx({ ms: 4000 });
+  assert.deepEqual(sent(0x38), [0, 5]);
+  assert.equal(dash.cruiseOn, false);
 }));
 
 test('Dashboard: a lost unit write is sent once more; after that the scooter decides', () => withGps(async ({ gps, dash, map }) => {

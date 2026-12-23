@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Gearbox, SHIFT_SETUPS, actualSpeed } from '../app/gearbox.js';
+import { Gearbox, actualSpeed } from '../app/gearbox.js';
 
 test('Open: starts gear 0 at standstill and upshifts immediately on takeoff without emergency-dwell block', () => {
   let now = 0;
@@ -208,29 +208,4 @@ test('actualSpeed: GPS counts only when the scooter speed sits at the limit of i
   assert.equal(actualSpeed(5.8, 0, 19.5), 5.8, 'below the limit the scooter value is right');
   assert.equal(actualSpeed(20, 3, 24), 24, 'downhill in the top gear');
   assert.equal(actualSpeed(6, 0, null), 6, 'no GPS');
-});
-
-test('Open, 2WD (skip3): 1 -> 2 -> 4 and back without gear 3', () => {
-  let now = 0;
-  const gb = new Gearbox({ now: () => now });
-  gb.setConnectionState(true);
-  gb.setWakeLock(true);
-  gb.seq = SHIFT_SETUPS[124];
-  const at = (speed) => { now += 2000; return gb.update(speed, undefined, true).gear; };
-  assert.equal(at(5), 1);
-  assert.equal(at(9), 3);
-  assert.equal(at(8), 3);   // above the drop point of gear 2
-  assert.equal(at(6), 1);
-  assert.equal(at(9), 3);
-});
-
-test('Open: setups 1 -> 4 and 1 -> 3 -> 4 use only their gears, up and down', () => {
-  for (const [setup, steps] of [[14, [[5, 3], [9, 3], [4, 3], [2, 0]]], [134, [[5, 2], [9, 2], [14, 3], [9, 2], [2, 0]]]]) {
-    let now = 0;
-    const gb = new Gearbox({ now: () => now });
-    gb.setConnectionState(true);
-    gb.setWakeLock(true);
-    gb.seq = SHIFT_SETUPS[setup];
-    for (const [speed, gear] of steps) { now += 2000; assert.equal(gb.update(speed, undefined, true).gear, gear, `${setup} at ${speed}`); }
-  }
 });
