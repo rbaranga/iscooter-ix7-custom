@@ -1,3 +1,5 @@
+import { t as tr } from './i18n.js';
+
 // Telemetry parsing per protocol map §5 / spec R7.
 // Indexing is absolute frame-relative: the telemetry payload starts at frame[5]
 // (after 0x1A 0xA1 CMD TYPE LEN).
@@ -9,7 +11,7 @@ function s16LE(b, offset) {
 
 // Fault byte (frame[7]). The protocol map lists codes but no meanings, so show the number only.
 export function faultText(code) {
-  return code ? `Fault code ${code}` : null;
+  return code ? tr('fault.code', { code }) : null;
 }
 
 export class Telemetry {

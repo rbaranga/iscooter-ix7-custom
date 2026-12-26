@@ -1085,6 +1085,13 @@ body {
   opacity: 0.75;
 }
 
+/* German "Einstellungen" is wider: tighten the pill so the bottom row fits at 320px. */
+:lang(de) .settingsPill { gap: 4px; padding: 0 2px; }
+@media (max-height: 400px) {
+  /* Landscape phones: no room for the icon next to the German label (aria-hidden, label stays). */
+  :lang(de) .settingsPill svg { display: none; }
+}
+
 .statusPill.flatExit {
   padding: 0 6px;
   border: none;

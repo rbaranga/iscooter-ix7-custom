@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,21 +11,21 @@
 <body>
   <div class="shell">
     <!-- INITIAL CONNECT SCREEN -->
-    <section id="connectView" class="connectView" aria-label="Connect scooter">
+    <section id="connectView" class="connectView" aria-label="Connect scooter" data-i18n-aria="aria.connectScooter">
       <div class="connectCard">
         <div class="connectHeader">
           <h1 class="connectTitle">iX7 Pro</h1>
-          <p class="connectSub">Custom BLE Cockpit</p>
+          <p class="connectSub" data-i18n="connect.sub">Custom BLE Cockpit</p>
         </div>
         <div class="connectActions">
-          <button id="initConnBtn" class="initConnBtn" type="button">Connect</button>
-          <button id="initDemoBtn" class="initDemoBtn" type="button">Try Demo Mode</button>
+          <button id="initConnBtn" class="initConnBtn" type="button" data-i18n="btn.connect">Connect</button>
+          <button id="initDemoBtn" class="initDemoBtn" type="button" data-i18n="btn.demo">Try Demo Mode</button>
         </div>
-        <button id="manualBtn" class="btn" type="button">Manual</button>
+        <button id="manualBtn" class="btn" type="button" data-i18n="btn.manual">Manual</button>
         <div id="initStatus" class="status" hidden></div>
         <p id="lastSeen" class="connectSub" hidden></p>
-        <a id="lastSeenLink" class="coffeeLink" target="_blank" rel="noopener" hidden>Open last seen position on map</a>
-        <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+        <a id="lastSeenLink" class="coffeeLink" target="_blank" rel="noopener" hidden data-i18n="connect.lastSeen">Open last seen position on map</a>
+        <a class="coffeeLink" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer" data-i18n="link.coffee">☕ Buy me a coffee</a>
       </div>
     </section>
 
@@ -35,7 +35,7 @@
         <div class="gaugeStage">
           <!-- Top corner controls -->
           <div class="topBar">
-            <button id="lightBtn" class="circleBtn lightBtn" type="button" aria-label="Headlight" aria-pressed="false">
+            <button id="lightBtn" class="circleBtn lightBtn" type="button" aria-label="Headlight" data-i18n-aria="aria.headlight" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M9 6C5.5 6 4 8.5 4 12s1.5 6 5 6h2V6H9z"/>
                 <line x1="14" y1="7" x2="20" y2="5.5"/>
@@ -45,7 +45,7 @@
               </svg>
             </button>
 
-            <button id="lockBtn" class="circleBtn lockBtn" type="button" aria-label="Lock scooter" aria-pressed="false">
+            <button id="lockBtn" class="circleBtn lockBtn" type="button" aria-label="Lock scooter" data-i18n-aria="aria.lockScooter" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="10" rx="2.5"/>
                 <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
@@ -55,7 +55,7 @@
           </div>
 
           <!-- Center Speedometer SVG Arc Gauge -->
-          <section class="gaugeWrap" aria-label="Speedometer">
+          <section class="gaugeWrap" aria-label="Speedometer" data-i18n-aria="aria.speedometer">
             <svg class="gaugeSvg" viewBox="28 11 264 199" aria-hidden="true">
               <defs>
                 <linearGradient id="speedGrad" x1="0%" y1="100%" x2="100%" y2="0%">
@@ -144,7 +144,7 @@
               </g>
             </svg>
 
-            <span id="brakeStopSign" class="brakeStopSign" hidden aria-label="Brake active">
+            <span id="brakeStopSign" class="brakeStopSign" hidden aria-label="Brake active" data-i18n-aria="aria.brakeActive">
               <svg viewBox="0 0 24 24" width="44" height="44" fill="none" aria-hidden="true">
                 <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86" stroke="#ff3b30" stroke-width="1.8" stroke-linejoin="round"/>
                 <text x="12" y="14.2" text-anchor="middle" fill="#ff3b30" font-size="6" font-weight="800" font-family="ui-sans-serif, system-ui, sans-serif">STOP</text>
@@ -154,7 +154,7 @@
             <div class="tempBlock">
               <div class="tempRow">
               <span class="tempIconSlot">
-                <span id="tempColdIcon" class="tempColdIcon" hidden aria-label="Low motor temperature">
+                <span id="tempColdIcon" class="tempColdIcon" hidden aria-label="Low motor temperature" data-i18n-aria="aria.lowTemp">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="12" y1="2" x2="12" y2="22"/>
                     <line x1="3.34" y1="7" x2="20.66" y2="17"/>
@@ -170,7 +170,7 @@
               </span>
                 <span id="motorTempNum" class="motorTempNum"></span>
               <span class="tempIconSlot">
-                <span id="tempWarnIcon" class="tempWarnIcon" hidden aria-label="High motor temperature">
+                <span id="tempWarnIcon" class="tempWarnIcon" hidden aria-label="High motor temperature" data-i18n-aria="aria.highTemp">
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
                     <line x1="12" y1="9" x2="12" y2="13"/>
@@ -194,7 +194,7 @@
 
           <!-- Bottom corner controls flanking speedometer -->
           <div class="bottomGaugeBar">
-            <button id="cruiseBtn" class="circleBtn cruiseBtn" type="button" aria-label="Cruise control" aria-pressed="false">
+            <button id="cruiseBtn" class="circleBtn cruiseBtn" type="button" aria-label="Cruise control" data-i18n-aria="aria.cruise" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5.5 16.5a8.5 8.5 0 1 1 13 0"/>
                 <line x1="12" y1="13" x2="16.5" y2="8.5"/>
@@ -205,7 +205,7 @@
 
             <div id="battery" class="batteryPct">— %</div>
 
-            <button id="ebrakeBtn" class="circleBtn ebrakeBtn" type="button" aria-label="E-Brake level" aria-pressed="false" data-ebrake="0">
+            <button id="ebrakeBtn" class="circleBtn ebrakeBtn" type="button" aria-label="E-Brake level" data-i18n-aria="aria.ebrake" aria-pressed="false" data-ebrake="0">
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4.2 5.5a10 10 0 0 0 0 13M19.8 5.5a10 10 0 0 1 0 13"/>
                 <circle cx="12" cy="12" r="6"/>
@@ -228,7 +228,7 @@
         </div>
 
         <!-- Segmented Battery Bar -->
-        <section class="batteryRow" aria-label="Battery">
+        <section class="batteryRow" aria-label="Battery" data-i18n-aria="aria.battery">
           <div class="batteryCapsule">
             <div class="batteryIcon" aria-hidden="true">
               <svg viewBox="0 0 28 16" width="24" height="14" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -250,18 +250,18 @@
       </div>
 
       <!-- Bottom H-Pattern Gearbox Card -->
-      <section class="gearboxCard" aria-label="Gearbox and drive controls">
+      <section class="gearboxCard" aria-label="Gearbox and drive controls" data-i18n-aria="aria.gearboxControls">
         <div class="gearboxTopRow">
-          <div class="segPill" role="group" aria-label="Gearbox mode">
-            <button id="gearAutoBtn" class="segBtn active" type="button" aria-label="Automatic" aria-pressed="true">A</button>
-            <button id="gearManualBtn" class="segBtn" type="button" aria-label="Manual" aria-pressed="false">M</button>
+          <div class="segPill" role="group" aria-label="Gearbox mode" data-i18n-aria="aria.gearMode">
+            <button id="gearAutoBtn" class="segBtn active" type="button" aria-label="Automatic" data-i18n-aria="aria.automatic" aria-pressed="true">A</button>
+            <button id="gearManualBtn" class="segBtn" type="button" aria-label="Manual" data-i18n-aria="aria.manual" aria-pressed="false">M</button>
           </div>
-          <button id="markBtn" class="circleBtn markBtn" type="button" aria-label="Add a marker to the debug log" hidden>
+          <button id="markBtn" class="circleBtn markBtn" type="button" aria-label="Add a marker to the debug log" data-i18n-aria="aria.mark" hidden>
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M6 21V4h11l-2.5 4L17 12H6"/>
             </svg>
           </button>
-          <div class="segPill" role="group" aria-label="Drive mode">
+          <div class="segPill" role="group" aria-label="Drive mode" data-i18n-aria="aria.driveMode">
             <button id="drive1wdBtn" class="segBtn active" type="button" aria-pressed="true">1WD</button>
             <button id="drive2wdBtn" class="segBtn" type="button" aria-pressed="false">2WD</button>
           </div>
@@ -270,20 +270,20 @@
         <div class="gateRow">
         <!-- Demo mode controls (hidden unless demoMode === true) -->
         <div class="demoPad" id="demoPad" style="display:none">
-          <button id="accelBtn" class="circleBtn demoBtn accel" type="button" aria-label="Accelerate">
+          <button id="accelBtn" class="circleBtn demoBtn accel" type="button" aria-label="Accelerate" data-i18n-aria="aria.accelerate">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="6 12 12 6 18 12"/>
               <polyline points="6 19 12 13 18 19"/>
             </svg>
           </button>
-          <button id="brakeBtn" class="circleBtn demoBtn brake" type="button" aria-label="Brake">
+          <button id="brakeBtn" class="circleBtn demoBtn brake" type="button" aria-label="Brake" data-i18n-aria="aria.brake">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 5v14M15 5v14"/>
             </svg>
           </button>
         </div>
 
-        <div id="hGate" class="hGate" data-gear="0" role="group" aria-label="H-pattern gear shifter">
+        <div id="hGate" class="hGate" data-gear="0" role="group" aria-label="H-pattern gear shifter" data-i18n-aria="aria.hGate">
           <div class="hTrack" aria-hidden="true">
             <div class="hCross"></div> <!-- first: legs paint over its ends, no line across them -->
             <div class="hLeg hLegLeft"></div>
@@ -300,10 +300,10 @@
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
 
-          <button id="mode0" class="hGear hGear0 active" type="button" aria-label="Gear 1 Walk">1</button>
-          <button id="mode1" class="hGear hGear1" type="button" aria-label="Gear 2 Eco">2</button>
-          <button id="mode2" class="hGear hGear2" type="button" aria-label="Gear 3 Race">3</button>
-          <button id="mode3" class="hGear hGear3" type="button" aria-label="Gear 4 Sport">4</button>
+          <button id="mode0" class="hGear hGear0 active" type="button" aria-label="Gear 1 Walk" data-i18n-aria="aria.gear1">1</button>
+          <button id="mode1" class="hGear hGear1" type="button" aria-label="Gear 2 Eco" data-i18n-aria="aria.gear2">2</button>
+          <button id="mode2" class="hGear hGear2" type="button" aria-label="Gear 3 Race" data-i18n-aria="aria.gear3">3</button>
+          <button id="mode3" class="hGear hGear3" type="button" aria-label="Gear 4 Sport" data-i18n-aria="aria.gear4">4</button>
 
           <div id="shifterKnob" class="shifterKnob" aria-hidden="true">
             <div id="shifterBall" class="shifterBall"></div>
@@ -312,28 +312,28 @@
         </div>
 
         <div class="gearboxBottomRow">
-          <button id="statusConnBtn" class="statusPill" type="button" aria-label="Bluetooth connection status">
+          <button id="statusConnBtn" class="statusPill" type="button" aria-label="Bluetooth connection status" data-i18n-aria="aria.statusConn">
             <span id="statusDot" class="statusDot"></span>
             <svg class="exitIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15 21h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-4M8 17l-5-5 5-5M3 12h12"/>
             </svg>
-            <span id="hdrStatus" class="status">Offline</span>
+            <span id="hdrStatus" class="status" data-i18n="status.offline">Offline</span>
           </button>
 
-          <button id="planBtn" class="planBtn" type="button" aria-expanded="false" aria-controls="planPanel" hidden>Plan</button>
+          <button id="planBtn" class="planBtn" type="button" aria-expanded="false" aria-controls="planPanel" hidden data-i18n="nav.plan">Plan</button>
 
           <button id="settingsBtn" class="settingsPill" type="button">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
-            <span>Settings</span>
+            <span data-i18n="nav.settings">Settings</span>
           </button>
         </div>
       </section>
 
       <!-- 2x2 Telemetry Metric Cards -->
-      <section class="metricGrid" aria-label="Live metrics">
+      <section class="metricGrid" aria-label="Live metrics" data-i18n-aria="aria.liveMetrics">
         <div class="metricCard">
           <span class="metricIcon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -380,189 +380,189 @@
     <section id="planPanel" class="planPanel" aria-labelledby="planName" hidden>
       <header>
         <h2 id="planName"></h2>
-        <button id="planCloseBtn" class="btn" type="button">Close</button>
+        <button id="planCloseBtn" class="btn" type="button" data-i18n="btn.close">Close</button>
       </header>
       <ol id="planList"></ol>
-      <button id="planResetBtn" class="btn" type="button">Set all counts to 0</button>
+      <button id="planResetBtn" class="btn" type="button" data-i18n="plan.resetAll">Set all counts to 0</button>
     </section>
     <form id="markForm" class="markForm" hidden>
       <label id="markLabel" for="markText" role="status"></label>
-      <input id="markText" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Tap to add text">
-      <button class="btn" type="submit">Save</button>
+      <input id="markText" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Tap to add text" data-i18n-placeholder="plan.placeholder">
+      <button class="btn" type="submit" data-i18n="btn.save">Save</button>
     </form>
     <div class="banners">
       <div id="faultBanner" class="faultBanner" hidden role="status"></div>
-      <div id="alertBanner" class="alertBanner" hidden role="alert"><span>Alert</span><button id="alertStopBtn" class="btn" type="button">Stop</button></div>
+      <div id="alertBanner" class="alertBanner" hidden role="alert"><span data-i18n="alert.label">Alert</span><button id="alertStopBtn" class="btn" type="button" data-i18n="btn.stop">Stop</button></div>
     </div>
 
-    <section id="settingsView" class="settingsView" hidden aria-label="Settings and diagnostics">
+    <section id="settingsView" class="settingsView" hidden aria-label="Settings and diagnostics" data-i18n-aria="aria.settingsDiag">
       <header class="bar settingsBar">
         <button id="settingsCloseBtn" class="backBtn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6"/>
           </svg>
-          <span>Back</span>
+          <span data-i18n="btn.back">Back</span>
         </button>
-        <h1>Settings</h1>
+        <h1 data-i18n="nav.settings">Settings</h1>
         <span class="settingsBarSpacer" aria-hidden="true"></span>
       </header>
 
       <div class="wrap">
         <section id="infoPanel" class="card infoCard">
-          <div class="infoRow"><span>Status</span><span id="appStatus" class="status">Offline</span></div>
-          <div class="infoRow"><span>Wake Lock</span><span id="wakeLockStatus">inactive</span></div>
-          <p class="infoText">DE ABE P668*00: 20 km/h limit applies on public roads.</p>
+          <div class="infoRow"><span data-i18n="info.status">Status</span><span id="appStatus" class="status" data-i18n="status.offline">Offline</span></div>
+          <div class="infoRow"><span>Wake Lock</span><span id="wakeLockStatus" data-i18n="wake.inactive">inactive</span></div>
+          <p class="infoText" data-i18n="info.abe">DE ABE P668*00: 20 km/h limit applies on public roads.</p>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Scooter Controls</h2>
+          <h2 class="secTitle" data-i18n="sec.controls">Scooter Controls</h2>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Support</h2>
-          <p class="infoText">Free and open source. Source code and issues on GitHub; if it is useful to you:</p>
+          <h2 class="secTitle" data-i18n="sec.support">Support</h2>
+          <p class="infoText" data-i18n="support.text">Free and open source. Source code and issues on GitHub; if it is useful to you:</p>
           <div class="controlRow debugBtns">
-            <a class="btn" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+            <a class="btn" href="https://buymeacoffee.com/rbaranga" target="_blank" rel="noopener noreferrer" data-i18n="link.coffee">☕ Buy me a coffee</a>
             <a class="btn" href="https://github.com/rbaranga/iscooter-ix7-custom" target="_blank" rel="noopener noreferrer">GitHub</a>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Scooter Firmware</h2>
+          <h2 class="secTitle" data-i18n="sec.firmware">Scooter Firmware</h2>
           <div class="row grid2">
-            <div class="tile"><span class="lbl">Protocol</span><span class="val" id="fwProtocol">—</span></div>
-            <div class="tile"><span class="lbl">Meter</span><span class="val" id="fwMeter">—</span></div>
-            <div class="tile"><span class="lbl">Controller</span><span class="val" id="fwController">—</span></div>
-            <div class="tile"><span class="lbl">Country</span><span class="val" id="fwCountry">—</span></div>
-            <div class="tile"><span class="lbl">Supplier</span><span class="val" id="fwSupplier">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.protocol">Protocol</span><span class="val" id="fwProtocol">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.meter">Meter</span><span class="val" id="fwMeter">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.controller">Controller</span><span class="val" id="fwController">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.country">Country</span><span class="val" id="fwCountry">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.supplier">Supplier</span><span class="val" id="fwSupplier">—</span></div>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">App</h2>
+          <h2 class="secTitle" data-i18n="sec.app">App</h2>
           <div class="row grid2">
-            <div class="tile"><span class="lbl">Version</span><span class="val" id="appVersion">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.version">Version</span><span class="val" id="appVersion">—</span></div>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Auto shift test</h2>
-          <p class="infoText">When on, automatic mode shifts down sooner while you roll without power: 0.7 s between two downshifts instead of 1.5 s, and 1 km/h earlier when you slow down gently. The lower gear is then ready when you apply power again. With power applied, nothing changes. Off by default.</p>
+          <h2 class="secTitle" data-i18n="sec.autoShift">Auto shift test</h2>
+          <p class="infoText" data-i18n="autoShift.text">When on, automatic mode shifts down sooner while you roll without power: 0.7 s between two downshifts instead of 1.5 s, and 1 km/h earlier when you slow down gently. The lower gear is then ready when you apply power again. With power applied, nothing changes. Off by default.</p>
           <div class="controlRow">
-            <button id="soonDownBtn" class="btn" type="button" aria-pressed="false">Sooner downshift: off</button>
+            <button id="soonDownBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.soonDown.off">Sooner downshift: off</button>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Alerts</h2>
-          <p class="infoText">Vibration, sound and notification on this phone. Works while the app is open; a web app cannot watch in the background.</p>
+          <h2 class="secTitle" data-i18n="sec.alerts">Alerts</h2>
+          <p class="infoText" data-i18n="alerts.text">Vibration, sound and notification on this phone. Works while the app is open; a web app cannot watch in the background.</p>
           <div class="controlRow">
-            <button id="guardToggleBtn" class="btn" type="button" aria-pressed="false">Alarm alert: ON</button>
+            <button id="guardToggleBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.alarm.on">Alarm alert: ON</button>
           </div>
           <div class="controlRow">
-            <button id="alertTestBtn" class="btn" type="button">Test alert</button>
+            <button id="alertTestBtn" class="btn" type="button" data-i18n="btn.testAlert">Test alert</button>
           </div>
-          <p id="guardInfo" class="infoText">The phone vibrates, sounds a siren and notifies when the scooter is moved while locked (the scooter sounds its own alarm; the phone follows the scooter's data, not its own sensors). Works while the app is open.</p>
+          <p id="guardInfo" class="infoText" data-i18n="alerts.info">The phone vibrates, sounds a siren and notifies when the scooter is moved while locked (the scooter sounds its own alarm; the phone follows the scooter's data, not its own sensors). Works while the app is open.</p>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Ride (phone sensors)</h2>
-          <p class="infoText">GPS and accelerometer of this phone. Needs location permission; data stays on the device.</p>
+          <h2 class="secTitle" data-i18n="sec.ride">Ride (phone sensors)</h2>
+          <p class="infoText" data-i18n="ride.text">GPS and accelerometer of this phone. Needs location permission; data stays on the device.</p>
           <div class="controlRow">
-            <button id="rideToggleBtn" class="btn" type="button" aria-pressed="false">Record ride: off</button>
+            <button id="rideToggleBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.ride.off">Record ride: off</button>
           </div>
           <div class="controlRow">
-            <button id="rawMotionBtn" class="btn" type="button" aria-pressed="false">Record raw motion: off</button>
+            <button id="rawMotionBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.rawMotion.off">Record raw motion: off</button>
           </div>
-          <p class="infoText">Every accelerometer and gyroscope sample, for filter tuning. Kept in memory only: save it before you close or reload the app.</p>
+          <p class="infoText" data-i18n="ride.rawText">Every accelerometer and gyroscope sample, for filter tuning. Kept in memory only: save it before you close or reload the app.</p>
           <div class="controlRow debugBtns">
-            <button id="rideResetBtn" class="btn" type="button">Reset</button>
-            <button id="rideCsvBtn" class="btn" type="button">Download CSV</button>
+            <button id="rideResetBtn" class="btn" type="button" data-i18n="btn.reset">Reset</button>
+            <button id="rideCsvBtn" class="btn" type="button" data-i18n="btn.downloadCsv">Download CSV</button>
           </div>
           <div class="row grid2">
-            <div class="tile"><span class="lbl">Distance</span><span class="val" id="rideDist">—</span></div>
-            <div class="tile"><span class="lbl">Time</span><span class="val" id="rideTime">—</span></div>
-            <div class="tile"><span class="lbl">Max speed</span><span class="val" id="rideMax">—</span></div>
-            <div class="tile"><span class="lbl">Climb / descent</span><span class="val" id="rideClimb">—</span></div>
-            <div class="tile"><span class="lbl">Max accel / brake</span><span class="val" id="rideAccel">—</span></div>
-            <div class="tile"><span class="lbl">Smoothness</span><span class="val" id="rideSmooth">—</span></div>
-            <div class="tile"><span class="lbl">Kicks (at shifts)</span><span class="val" id="rideKicks">—</span></div>
-            <div class="tile"><span class="lbl">Jerk fwd / vert</span><span class="val" id="rideJerk">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.distance">Distance</span><span class="val" id="rideDist">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.time">Time</span><span class="val" id="rideTime">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.maxSpeed">Max speed</span><span class="val" id="rideMax">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.climbDescent">Climb / descent</span><span class="val" id="rideClimb">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.maxAccelBrake">Max accel / brake</span><span class="val" id="rideAccel">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.smoothness">Smoothness</span><span class="val" id="rideSmooth">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.kicks">Kicks (at shifts)</span><span class="val" id="rideKicks">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.jerk">Jerk fwd / vert</span><span class="val" id="rideJerk">—</span></div>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Ride history</h2>
-          <p class="infoText">When on, finished rides are kept on this device, newest 30. Off by default. A ride ends when you switch Record ride off. A ride cut short by a reload or a closed app is marked interrupted.</p>
+          <h2 class="secTitle" data-i18n="sec.rideHistory">Ride history</h2>
+          <p class="infoText" data-i18n="rideHistory.text">When on, finished rides are kept on this device, newest 30. Off by default. A ride ends when you switch Record ride off. A ride cut short by a reload or a closed app is marked interrupted.</p>
           <div class="controlRow">
-            <button id="rideHistoryToggleBtn" class="btn" type="button" aria-pressed="false">Record ride history: off</button>
+            <button id="rideHistoryToggleBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.rideHistory.off">Record ride history: off</button>
           </div>
           <div id="rideHistory" class="rideList"></div>
-          <p id="rideHistoryEmpty" class="infoText">No saved rides yet.</p>
+          <p id="rideHistoryEmpty" class="infoText" data-i18n="rideHistory.empty">No saved rides yet.</p>
           <div class="controlRow">
-            <button id="rideHistoryDelAllBtn" class="btn" type="button">Delete all rides</button>
+            <button id="rideHistoryDelAllBtn" class="btn" type="button" data-i18n="btn.deleteAll">Delete all rides</button>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Find my scooter</h2>
-          <p class="infoText">Saved when the scooter link is lost by accident (not on Disconnect), from the phone GPS at that moment. Not saved in demo mode. The phone must still have GPS permission; a closed or backgrounded app may not record it.</p>
+          <h2 class="secTitle" data-i18n="sec.findScooter">Find my scooter</h2>
+          <p class="infoText" data-i18n="findScooter.text">Saved when the scooter link is lost by accident (not on Disconnect), from the phone GPS at that moment. Not saved in demo mode. The phone must still have GPS permission; a closed or backgrounded app may not record it.</p>
           <p id="lastSeenSettings" class="infoText" hidden></p>
           <div class="controlRow">
-            <a id="lastSeenSettingsLink" class="btn" target="_blank" rel="noopener" hidden>Open map</a>
+            <a id="lastSeenSettingsLink" class="btn" target="_blank" rel="noopener" hidden data-i18n="btn.openMap">Open map</a>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Auto Light</h2>
-          <p class="infoText">When on, the headlight is switched on once at sunset (and before sunrise, for the early-morning dark). It is never switched off by the app. The phone position is used for the sun times and kept in memory only. Off by default.</p>
+          <h2 class="secTitle" data-i18n="sec.autoLight">Auto Light</h2>
+          <p class="infoText" data-i18n="autoLight.text">When on, the headlight is switched on once at sunset (and before sunrise, for the early-morning dark). It is never switched off by the app. The phone position is used for the sun times and kept in memory only. Off by default.</p>
           <div class="controlRow">
-            <button id="autoLightBtn" class="btn" type="button" aria-pressed="false">Auto headlight at sunset: off</button>
+            <button id="autoLightBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.autoLight.off">Auto headlight at sunset: off</button>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Restore State</h2>
-          <p class="infoText">When on, the app restores light, 1WD/2WD, cruise, regen brake level and A/M mode as you left them, each time it connects.</p>
+          <h2 class="secTitle" data-i18n="sec.restore">Restore State</h2>
+          <p class="infoText" data-i18n="restore.text">When on, the app restores light, 1WD/2WD, cruise, regen brake level and A/M mode as you left them, each time it connects.</p>
           <div class="controlRow">
-            <button id="restoreStateBtn" class="btn" type="button" aria-pressed="false">Restore last state on connect: off</button>
+            <button id="restoreStateBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.restore.off">Restore last state on connect: off</button>
           </div>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Debug Log</h2>
+          <h2 class="secTitle" data-i18n="sec.debug">Debug Log</h2>
           <div class="controlRow">
-            <button id="debugToggleBtn" class="btn" type="button" aria-pressed="false">Debug log: off</button>
+            <button id="debugToggleBtn" class="btn" type="button" aria-pressed="false" data-i18n="toggle.debug.off">Debug log: off</button>
           </div>
           <div class="controlRow debugBtns">
-            <button id="debugDownloadBtn" class="btn" type="button">Download</button>
-            <button id="debugClearBtn" class="btn" type="button">Clear</button>
+            <button id="debugDownloadBtn" class="btn" type="button" data-i18n="btn.download">Download</button>
+            <button id="debugClearBtn" class="btn" type="button" data-i18n="btn.clear">Clear</button>
           </div>
-          <p id="debugInfo" class="infoText">0 lines kept on this device</p>
+          <p id="debugInfo" class="infoText" data-i18n="debug.none">0 lines kept on this device</p>
         </section>
 
         <section class="card">
-          <h2 class="secTitle">Extended Telemetry</h2>
+          <h2 class="secTitle" data-i18n="sec.telemetry">Extended Telemetry</h2>
           <div class="row grid2">
-            <div class="tile" id="gearTile0"><span class="lbl">1 · Walk</span><span class="val" id="gearMax0">6 km/h</span></div>
-            <div class="tile" id="gearTile1"><span class="lbl">2 · Eco</span><span class="val" id="gearMax1">10 km/h</span></div>
-            <div class="tile" id="gearTile2"><span class="lbl">3 · Race</span><span class="val" id="gearMax2">15 km/h</span></div>
-            <div class="tile" id="gearTile3"><span class="lbl">4 · Sport</span><span class="val" id="gearMax3">20 km/h</span></div>
+            <div class="tile" id="gearTile0"><span class="lbl" data-i18n="gearTile.0">1 · Walk</span><span class="val" id="gearMax0">6 km/h</span></div>
+            <div class="tile" id="gearTile1"><span class="lbl" data-i18n="gearTile.1">2 · Eco</span><span class="val" id="gearMax1">10 km/h</span></div>
+            <div class="tile" id="gearTile2"><span class="lbl" data-i18n="gearTile.2">3 · Race</span><span class="val" id="gearMax2">15 km/h</span></div>
+            <div class="tile" id="gearTile3"><span class="lbl" data-i18n="gearTile.3">4 · Sport</span><span class="val" id="gearMax3">20 km/h</span></div>
           </div>
 
           <div class="row grid2">
-            <div class="tile"><span class="lbl">Trip</span><span class="val" id="trip">— km</span></div>
-            <div class="tile"><span class="lbl">Odometer</span><span class="val" id="odo">— km</span></div>
-            <div class="tile"><span class="lbl">Range</span><span class="val" id="range">—</span></div>
-            <div class="tile"><span class="lbl">Consumption</span><span class="val" id="consumption">—</span></div>
-            <div class="tile"><span class="lbl">Motor</span><span class="val" id="motorTemp">— °C</span></div>
-            <div class="tile"><span class="lbl">Brake</span><span class="val" id="brake">off</span></div>
-            <div class="tile"><span class="lbl">Lights</span><span class="val" id="lights">off</span></div>
-            <div class="tile"><span class="lbl">Lock</span><span class="val" id="lock">unlocked</span></div>
-            <div class="tile"><span class="lbl">Cruise</span><span class="val" id="cruise">off</span></div>
-            <div class="tile"><span class="lbl">E-Brake</span><span class="val" id="ebrake">—</span></div>
-            <div class="tile"><span class="lbl">Drive</span><span class="val" id="drive">1WD</span></div>
-            <div class="tile"><span class="lbl">ZeroStart</span><span class="val" id="zeroStart">off</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.trip">Trip</span><span class="val" id="trip">— km</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.odometer">Odometer</span><span class="val" id="odo">— km</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.range">Range</span><span class="val" id="range">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.consumption">Consumption</span><span class="val" id="consumption">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.motor">Motor</span><span class="val" id="motorTemp">— °C</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.brake">Brake</span><span class="val" id="brake" data-i18n="state.off">off</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.lights">Lights</span><span class="val" id="lights" data-i18n="state.off">off</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.lock">Lock</span><span class="val" id="lock" data-i18n="state.unlocked">unlocked</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.cruise">Cruise</span><span class="val" id="cruise" data-i18n="state.off">off</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.ebrake">E-Brake</span><span class="val" id="ebrake">—</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.drive">Drive</span><span class="val" id="drive">1WD</span></div>
+            <div class="tile"><span class="lbl" data-i18n="label.zeroStart">ZeroStart</span><span class="val" id="zeroStart" data-i18n="state.off">off</span></div>
           </div>
         </section>
       </div>
@@ -570,16 +570,18 @@
     </section>
   </div>
 
-  <dialog id="manualDialog" class="manualDialog" aria-label="Manual">
-    <form method="dialog"><button class="btn">Close</button></form>
-    <iframe id="manualFrame" title="Manual" src="./manual.html" loading="lazy"></iframe>
+  <dialog id="manualDialog" class="manualDialog" aria-label="Manual" data-i18n-aria="aria.manual">
+    <form method="dialog"><button class="btn" data-i18n="btn.close">Close</button></form>
+    <iframe id="manualFrame" title="Manual" data-i18n-title="aria.manual" src="./manual.html" loading="lazy"></iframe>
   </dialog>
 
   <script type="module">
     import { Ble } from './app/ble.js';
     import { Simulator } from './app/simulator.js';
     import { Dashboard } from './app/dashboard.js';
+    import { initI18n } from './app/i18n.js';
 
+    initI18n(); // language from browser (de/en), translates static text before the UI is used
     const ble = new Ble();
     const sim = new Simulator();
     const dash = new Dashboard({ ble, simulator: sim });

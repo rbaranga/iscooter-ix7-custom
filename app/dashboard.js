@@ -17,9 +17,10 @@ import { Gearbox, DEFAULT_UP, actualSpeed } from './gearbox.js';
 import * as controls from './controls.js';
 import { wakeLock } from './wake-lock.js';
 import { debugLog } from './debuglog.js';
+import { t as tr, tEn, getLocale } from './i18n.js';
 
 const GEAR_KMH = [6, 10, 15, 20];
-const EBRAKE_LABELS = ['Adaptive', 'Weak', 'Medium', 'Strong'];
+const EBRAKE_KEYS = ['ebrake.adaptive', 'ebrake.weak', 'ebrake.medium', 'ebrake.strong'];
 const COUNTRY_LABELS = { 1: 'US', 2: 'EU', 3: 'DE', 4: 'ES', 5: 'BR', 6: 'RU' };
 const SUPPLIER_LABELS = { 3: 'BSW' };
 // Electron speed, 1 = the CSS duration. Consume: by power, 0.5x at 0 W to 2.5x at 1800 W.
@@ -213,7 +214,7 @@ export class Dashboard {
         } else if (!isConn && !this.demoMode) {
           this._stopBleTelemetry();
           this._stopGps();
-          this._setStatus(reason === 'link lost' ? 'Link lost — reconnecting' : 'Offline', reason === 'link lost' ? 'warn' : '');
+          this._setStatus(reason === 'link lost' ? 'status.linkLost' : 'status.offline', reason === 'link lost' ? 'warn' : '');
         }
         this._updateModeUI();
       });
@@ -236,7 +237,7 @@ export class Dashboard {
         this._lastSeenNote = '';
         debugLog.log('lastSeen', 'saved', { accuracy: pos.accuracy });
       } else {
-        this._lastSeenNote = 'No position at last link loss';
+        this._lastSeenNote = tr('lastSeen.noLoss');
         debugLog.log('lastSeen', 'no position at link loss');
       }
       this._renderLastSeen();
@@ -254,10 +255,10 @@ export class Dashboard {
   // Shows the saved position (connect screen and Settings). Opening the map is a tap; nothing is requested on render.
   _renderLastSeen() {
     const pos = loadLastSeen();
-    let text = 'Last seen: no position saved';
+    let text = tr('lastSeen.none');
     if (pos) {
-      const acc = pos.accuracy == null ? 'accuracy unknown' : `±${Math.round(pos.accuracy)} m${pos.accuracy > LAST_SEEN_POOR_ACC_M ? ' (poor accuracy)' : ''}`;
-      text = `Last seen: ${new Date(pos.t).toLocaleString()}, ${acc}`;
+      const acc = pos.accuracy == null ? tr('lastSeen.accUnknown') : tr('lastSeen.acc', { m: Math.round(pos.accuracy) }) + (pos.accuracy > LAST_SEEN_POOR_ACC_M ? tr('lastSeen.poor') : '');
+      text = tr('lastSeen.at', { when: new Date(pos.t).toLocaleString(getLocale()), acc });
     }
     if (this._lastSeenNote) text += ` · ${this._lastSeenNote}`;
     const href = pos ? mapLink(pos.lat, pos.lon) : '';
@@ -288,7 +289,7 @@ export class Dashboard {
       this.braking = false;
       if (this._refs.tempColdIcon) this._refs.tempColdIcon.hidden = true;
       if (this._refs.tempWarnIcon) this._refs.tempWarnIcon.hidden = true;
-      this._setStatus('Offline', '');
+      this._setStatus('status.offline', '');
     }
 
     this._updateModeUI();
@@ -300,7 +301,7 @@ export class Dashboard {
     this.simulator.setGearboxMode(this.gearbox.mode);
     this.simulator.onTelemetry = this._onTelemetry;
     this.simulator.start();
-    this._setStatus('Demo mode — no BLE', 'demo');
+    this._setStatus('status.demoNoBle', 'demo');
   }
 
   _stopSim() {
@@ -442,7 +443,7 @@ export class Dashboard {
     this._unitRetry = false;
     this._cruiseWanted = undefined;
     this._ambientC = undefined; // re-read the motor temperature on each connect
-    this._setStatus('Connected', 'connected');
+    this._setStatus('status.connected', 'connected');
     this._startGps();
   }
 
@@ -455,7 +456,7 @@ export class Dashboard {
       (p) => {
         const { speed, accuracy } = p.coords;
         if (Number.isFinite(speed) && accuracy <= GPS_MAX_ACC_M) this._gpsSpeed = { kmh: speed * 3.6, t: Date.now() };
-        if (this._gpsWarned && this.connected) this._setStatus('Connected', 'connected');
+        if (this._gpsWarned && this.connected) this._setStatus('status.connected', 'connected');
         this._gpsWarned = false;
       },
       (err) => {
@@ -463,7 +464,7 @@ export class Dashboard {
         if (err.code !== 1) return; // no fix yet: the watch continues
         this._stopGps();
         this._gpsWarned = true;
-        this._setStatus('No GPS: allow location for this site, for correct speed and gear shifts', 'warn');
+        this._setStatus('status.noGps', 'warn');
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     );
@@ -512,7 +513,7 @@ export class Dashboard {
         this._onTelemetry({ telemetry: this._lastTelemetry, extended: ext });
       }
     } else if (frame.type === 0x89) {
-      this._setStatus('Wrong lock PIN (0x89)', 'error');
+      this._setStatus('status.wrongPin', 'error');
     }
   }
 
@@ -527,7 +528,7 @@ export class Dashboard {
       r.faultBanner.textContent = text || '';
       r.faultBanner.hidden = !text;
     }
-    debugLog.log('fault', text ? `${text} shown` : 'fault cleared', { code: c });
+    debugLog.log('fault', text ? `${tEn('fault.code', { code: c })} shown` : 'fault cleared', { code: c });
   }
 
   _onTelemetry({ telemetry, extended }) {
@@ -786,7 +787,7 @@ export class Dashboard {
       const wk = this.cons && this.cons.whKm();
       const rg = estimateRange({ soc: this._socSteady(t.battery), whKm: wk, measuredKm: this.cons ? this.cons.s.km : 0, gear: t.speedMode, temp: this._ambientC });
       const km = (v) => Math.round(v * f);
-      if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : ' (est.)'}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
+      if (r.range) r.range.textContent = rg ? `≈ ${km(rg.lo)}–${km(rg.hi)} ${distLabel}${rg.known ? '' : tr('range.est')}${this._ambientC != null ? ` · ${Math.round(this._ambientC)} °C` : ''}` : '—';
       if (r.mainRange) r.mainRange.textContent = rg ? `${km(rg.lo)} ${distLabel}` : '—';
       if (r.consumption) r.consumption.textContent = wk && this.cons.s.km >= 0.5 ? `${(wk / f).toFixed(1)} Wh/${distLabel}` : '—';
     }
@@ -795,33 +796,33 @@ export class Dashboard {
 
     // Brake lever (preserve .val)
     if (r.brake) {
-      r.brake.textContent = t.brake ? 'ON' : 'off';
+      r.brake.textContent = tr(t.brake ? 'state.on' : 'state.off');
       r.brake.className = t.brake ? 'val on' : 'val off';
     }
 
     // Lights (preserve .val)
     if (r.lights) {
-      r.lights.textContent = t.lights ? 'ON' : 'off';
+      r.lights.textContent = tr(t.lights ? 'state.on' : 'state.off');
       r.lights.className = t.lights ? 'val on' : 'val off';
     }
 
     // Lock (preserve .val)
     if (r.lock) {
-      r.lock.textContent = t.locked ? 'LOCKED' : 'unlocked';
+      r.lock.textContent = tr(t.locked ? 'state.locked' : 'state.unlocked');
       r.lock.className = t.locked ? 'val locked' : 'val unlocked';
     }
 
     // Cruise (preserve .val)
     if (r.cruise) {
-      r.cruise.textContent = t.cruise ? 'ON' : 'off';
+      r.cruise.textContent = tr(t.cruise ? 'state.on' : 'state.off');
       r.cruise.className = t.cruise ? 'val on' : 'val off';
     }
 
     // E-brake / Drive / Unit / Speed limit / ZeroStart
-    if (r.ebrake) r.ebrake.textContent = EBRAKE_LABELS[t.ebrake] ?? '—';
+    if (r.ebrake) r.ebrake.textContent = EBRAKE_KEYS[t.ebrake] ? tr(EBRAKE_KEYS[t.ebrake]) : '—';
     if (r.drive) r.drive.textContent = t.twoWheelDrive ? '2WD' : '1WD';
     if (r.brakeStopSign) r.brakeStopSign.hidden = !this.braking;
-    if (r.zeroStart) r.zeroStart.textContent = t.zeroStart ? 'off (kick)' : 'on';
+    if (r.zeroStart) r.zeroStart.textContent = tr(t.zeroStart ? 'state.zeroStartOff' : 'state.zeroStartOn');
 
     // Versions + footer summary
     const countryLabel = COUNTRY_LABELS[t.country] ?? String(t.country);
@@ -831,7 +832,7 @@ export class Dashboard {
     if (r.fwController) r.fwController.textContent = fmtVer(t.controller);
     if (r.fwCountry) r.fwCountry.textContent = countryLabel;
     if (r.fwSupplier) r.fwSupplier.textContent = supplierLabel;
-    if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
+    if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? tr('wake.active') : tr('wake.inactive');
   }
 
   // The scooter's unit is the gearbox mode: km/h = auto, mph = manual. The app itself always shows km/h.
@@ -884,7 +885,7 @@ export class Dashboard {
     this._hold('ebrake', this.ebrakeLevel);
     this._savePref({ ebrake: this.ebrakeLevel });
     this._sendControl(controls.ebrake(this.ebrakeLevel));
-    this._toast(`Recuperation: ${this.ebrakeLevel || 'A'}`);
+    this._toast(tr('toast.recup', { level: this.ebrakeLevel || 'A' }));
   }
 
   _cruiseAllowed() {
@@ -949,7 +950,7 @@ export class Dashboard {
     const activeGb = this.demoMode && this.simulator ? this.simulator.gearbox : this.gearbox;
     const gbMode = activeGb.mode;
 
-    if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? 'active' : 'inactive';
+    if (r.wakeLockStatus) r.wakeLockStatus.textContent = wakeLock.active ? tr('wake.active') : tr('wake.inactive');
 
     const isManual = gbMode === 'Closed';
     if (r.gearManualBtn) {
@@ -1234,13 +1235,13 @@ export class Dashboard {
 
     if (r.statusDot) r.statusDot.hidden = this.demoMode;
     if (r.hdrStatus && this.demoMode) {
-      r.hdrStatus.textContent = 'Exit Demo';
+      r.hdrStatus.textContent = tr('status.exitDemo');
       r.hdrStatus.className = 'status demo';
     }
     if (r.statusConnBtn) {
       r.statusConnBtn.className = this.demoMode ? 'statusPill flatExit' : 'statusPill';
       if (typeof r.statusConnBtn.setAttribute === 'function') {
-        r.statusConnBtn.setAttribute('aria-label', this.demoMode ? 'Exit Demo Mode' : 'Bluetooth connection status');
+        r.statusConnBtn.setAttribute('aria-label', this.demoMode ? tr('status.exitDemoAria') : tr('aria.statusConn'));
       }
     }
 
@@ -1254,12 +1255,14 @@ export class Dashboard {
   _setConnectingUI(on) {
     const b = this._refs.initConnBtn;
     if (!b) return;
-    b.textContent = on ? 'Cancel' : 'Connect';
+    b.textContent = on ? tr('btn.cancel') : tr('btn.connect');
     b.classList?.toggle('cancel', on);
   }
 
-  _setStatus(msg, kind) {
-    debugLog.log('ui', `status: ${msg}`, kind || '');
+  // key: a dictionary key (or plain text, shown as is). Debug log stays English.
+  _setStatus(key, kind, params) {
+    debugLog.log('ui', `status: ${tEn(key, params)}`, kind || '');
+    const msg = tr(key, params);
     const cls = kind ? `status ${kind}` : 'status';
     if (this._refs.appStatus) {
       this._refs.appStatus.textContent = msg;
@@ -1275,7 +1278,7 @@ export class Dashboard {
       this._refs.status.className = cls;
     }
     if (this._refs.hdrStatus && !this.demoMode) {
-      const hdrText = kind === 'connected' ? 'Connected' : (kind === 'demo' ? 'Demo' : (kind === 'error' ? 'Error' : (kind === 'warn' ? 'Warning' : 'Offline')));
+      const hdrText = kind === 'connected' ? tr('status.connected') : (kind === 'demo' ? tr('status.demo') : (kind === 'error' ? tr('status.error') : (kind === 'warn' ? tr('status.warning') : tr('status.offline'))));
       this._refs.hdrStatus.textContent = hdrText;
       this._refs.hdrStatus.className = cls;
     }
@@ -1445,7 +1448,7 @@ export class Dashboard {
     this.alarmAlertOn = on;
     const sync = () => {
       if (!r.guardToggleBtn) return;
-      r.guardToggleBtn.textContent = `Alarm alert: ${this.alarmAlertOn ? 'ON' : 'off'}`;
+      r.guardToggleBtn.textContent = tr(this.alarmAlertOn ? 'toggle.alarm.on' : 'toggle.alarm.off');
       r.guardToggleBtn.setAttribute?.('aria-pressed', String(this.alarmAlertOn));
       r.guardToggleBtn.classList?.toggle('active', this.alarmAlertOn);
     };
@@ -1463,8 +1466,8 @@ export class Dashboard {
     if (r.alertTestBtn) {
       r.alertTestBtn.addEventListener('click', async () => {
         await requestNotificationPermission();
-        const used = await alertUser('Test alert', 'Vibration, sound and notification test.');
-        if (r.guardInfo) r.guardInfo.textContent = `Test alert sent via: ${used.join(', ') || 'nothing available'}.`;
+        const used = await alertUser(tr('alert.testTitle'), tr('alert.testBody'));
+        if (r.guardInfo) r.guardInfo.textContent = tr('alert.sentVia', { channels: used.map((c) => tr(`channel.${c}`)).join(', ') || tr('alert.nothing') });
       });
     }
     sync();
@@ -1483,8 +1486,8 @@ export class Dashboard {
     if (this._alarmOn && !this._alarmPrev && this.alarmAlertOn && now - (this._alarmAt || 0) > 15000) {
       this._alarmAt = now;
       debugLog.log('alert', 'scooter alarm (locked, moved)', { W: extended && extended.power, A: extended && extended.current });
-      if (this._refs.guardInfo) this._refs.guardInfo.textContent = `Scooter alarm at ${new Date().toLocaleTimeString()}.`;
-      alertUser('Scooter alarm', 'The scooter was moved while locked.');
+      if (this._refs.guardInfo) this._refs.guardInfo.textContent = tr('alert.scooterAt', { time: new Date().toLocaleTimeString(getLocale()) });
+      alertUser(tr('alert.scooterTitle'), tr('alert.scooterBody'));
     }
     this._alarmPrev = this._alarmOn;
   }
@@ -1509,7 +1512,7 @@ export class Dashboard {
     });
     const sync = () => {
       if (!r.rideToggleBtn) return;
-      r.rideToggleBtn.textContent = `Record ride: ${this.ride.active ? 'ON' : 'off'}`;
+      r.rideToggleBtn.textContent = tr(this.ride.active ? 'toggle.ride.on' : 'toggle.ride.off');
       r.rideToggleBtn.setAttribute?.('aria-pressed', String(this.ride.active));
       r.rideToggleBtn.classList?.toggle('active', this.ride.active);
     };
@@ -1527,7 +1530,7 @@ export class Dashboard {
     if (r.rideHistoryToggleBtn) {
       const syncHistory = () => {
         const on = rideHistoryEnabled();
-        r.rideHistoryToggleBtn.textContent = `Record ride history: ${on ? 'ON' : 'off'}`;
+        r.rideHistoryToggleBtn.textContent = tr(on ? 'toggle.rideHistory.on' : 'toggle.rideHistory.off');
         r.rideHistoryToggleBtn.setAttribute?.('aria-pressed', String(on));
         r.rideHistoryToggleBtn.classList?.toggle('active', on);
       };
@@ -1542,7 +1545,7 @@ export class Dashboard {
     const syncRaw = () => {
       if (!r.rawMotionBtn) return;
       const raw = this.ride.stats.raw;
-      r.rawMotionBtn.textContent = raw ? `Stop and save raw motion (${raw.length})` : 'Record raw motion: off';
+      r.rawMotionBtn.textContent = raw ? tr('ride.rawStop', { n: raw.length }) : tr('toggle.rawMotion.off');
       r.rawMotionBtn.setAttribute?.('aria-pressed', String(!!raw));
       r.rawMotionBtn.classList?.toggle('active', !!raw);
     };
@@ -1553,7 +1556,7 @@ export class Dashboard {
         setOn(true);
       } else {
         if (st.raw.length) this._saveFile(`ix7-motion-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`, st.rawCsv());
-        else this._setStatus('No motion samples', 'warn');
+        else this._setStatus('status.noMotion', 'warn');
         st.raw = null;
       }
       debugLog.log('ride', `raw motion ${st.raw ? 'started' : 'stopped'}`);
@@ -1576,16 +1579,16 @@ export class Dashboard {
       const before = this._rides;
       this._rides = deleteRide(before, btn.dataset.id);
       forgetTracks(storeOrNull(), before, this._rides);
-      this._persistRides('Ride deleted, but storage could not be updated');
+      this._persistRides('ride.delFail');
       this._renderRides();
     });
     if (r.rideHistoryDelAllBtn) r.rideHistoryDelAllBtn.addEventListener('click', () => {
       if (!this._rides.length) return;
-      if (typeof confirm === 'function' && !confirm('Delete all saved rides on this device?')) return;
+      if (typeof confirm === 'function' && !confirm(tr('ride.confirmDelAll'))) return;
       const before = this._rides;
       this._rides = [];
       forgetTracks(storeOrNull(), before, this._rides);
-      this._persistRides('Rides deleted, but storage could not be updated');
+      this._persistRides('ride.delAllFail');
       this._renderRides();
     });
     // A snapshot left by a reload or a closed app during a ride becomes an interrupted ride. Runs before the
@@ -1593,7 +1596,7 @@ export class Dashboard {
     this._rides = loadRides(storeOrNull());
     const promo = promoteSnapshot(this._rides, storeOrNull());
     this._rides = promo.list;
-    if (promo.promoted) this._persistRides('Interrupted ride not saved: storage full');
+    if (promo.promoted) this._persistRides('ride.interruptedFull');
     try { const old = JSON.parse(localStorage.getItem('ix7.ride.samples') || '[]'); if (Array.isArray(old)) this.ride.stats.samples = old; } catch { /* none */ }
     let saved = false;
     try { saved = typeof localStorage !== 'undefined' && localStorage.getItem('ix7.ride') === '1'; } catch { /* ignore */ }
@@ -1618,7 +1621,7 @@ export class Dashboard {
     const before = this._rides;
     this._rides = addRide(before, entry);
     forgetTracks(storeOrNull(), before, this._rides);
-    this._persistRides('Ride not saved: storage full');
+    this._persistRides('ride.fullNotSaved');
     this._renderRides();
   }
 
@@ -1633,7 +1636,7 @@ export class Dashboard {
 
   _persistRides(failMsg) {
     if (saveRides(storeOrNull(), this._rides)) return true;
-    this._toast(failMsg);
+    this._toast(tr(failMsg));
     debugLog.log('ride', 'history not saved', { rides: this._rides.length });
     return false;
   }
@@ -1647,11 +1650,11 @@ export class Dashboard {
     r.rideHistory.textContent = '';
     const rows = [...this._rides].reverse();   // newest first
     for (const e of rows) {
-      const when = new Date(e.startedAt).toLocaleString();
+      const when = new Date(e.startedAt).toLocaleString(getLocale());
       const row = document.createElement('div');
       row.className = 'rideRow';
       const info = document.createElement('span');
-      info.textContent = `${when} · ${(e.distanceKm * km).toFixed(2)} ${distLabel} · ${fmtDur(e.durationMs)} · max ${(e.maxSpeedKmh * f).toFixed(1)} ${speedLabel} · +${e.climbM} m · ${e.whKm === null ? '—' : `${e.whKm} Wh/km`}${e.interrupted ? ' · interrupted' : ''}`;
+      info.textContent = `${when} · ${(e.distanceKm * km).toFixed(2)} ${distLabel} · ${fmtDur(e.durationMs)} · ${tr('ride.maxSpeed', { speed: (e.maxSpeedKmh * f).toFixed(1), unit: speedLabel })} · +${e.climbM} m · ${e.whKm === null ? '—' : `${e.whKm} Wh/km`}${e.interrupted ? tr('ride.interrupted') : ''}`;
       const track = e.hasTrack ? loadTrack(storeOrNull(), e.id) : [];
       const d = trackToSvgPath(track);
       const parts = [info];
@@ -1660,7 +1663,7 @@ export class Dashboard {
         svg.setAttribute('viewBox', '0 0 120 72');
         svg.setAttribute('class', 'routeSvg');
         svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', `Route of the ride from ${when}`);
+        svg.setAttribute('aria-label', tr('ride.routeAria', { when }));
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         path.setAttribute('d', d);
         svg.append(path);
@@ -1670,15 +1673,15 @@ export class Dashboard {
         gpx.className = 'btn';
         gpx.dataset.gpx = e.id;
         gpx.textContent = 'GPX';
-        gpx.setAttribute('aria-label', `Export GPX of the ride from ${when}`);
+        gpx.setAttribute('aria-label', tr('ride.gpxAria', { when }));
         parts.push(gpx);
       }
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'btn';
       del.dataset.id = e.id;
-      del.textContent = 'Delete';
-      del.setAttribute('aria-label', `Delete ride from ${when}`);
+      del.textContent = tr('btn.delete');
+      del.setAttribute('aria-label', tr('ride.delAria', { when }));
       parts.push(del);
       row.append(...parts);
       r.rideHistory.append(row);
@@ -1691,14 +1694,14 @@ export class Dashboard {
   _exportGpx(id) {
     const e = this._rides.find((r) => r.id === id);
     const track = loadTrack(storeOrNull(), id);
-    if (!e || track.length < 2) { this._setStatus('No route saved for this ride', 'warn'); return; }
+    if (!e || track.length < 2) { this._setStatus('status.noRoute', 'warn'); return; }
     this._saveFile(`ix7-ride-${new Date(e.startedAt).toISOString().replace(/[:.]/g, '-')}.gpx`, toGpx(`iX7 ride ${new Date(e.startedAt).toISOString()}`, track), 'application/gpx+xml');
   }
 
   _downloadRideCsv() {
     this.ride.stats.samples.length && localStorage.setItem?.('ix7.ride.samples', JSON.stringify(this.ride.stats.samples));
     const csv = this.ride.stats.toCsv();
-    if (!csv || typeof document === 'undefined' || typeof Blob === 'undefined') { this._setStatus('No ride samples yet', 'warn'); return; }
+    if (!csv || typeof document === 'undefined' || typeof Blob === 'undefined') { this._setStatus('status.noSamples', 'warn'); return; }
     this._saveFile(`ix7-ride-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`, csv);
   }
 
@@ -1733,12 +1736,12 @@ export class Dashboard {
     const mmss = (ms) => { const m = Math.floor(ms / 60000); const sec = Math.floor((ms % 60000) / 1000); return `${m}:${String(sec).padStart(2, '0')}`; };
     const has = this.ride.stats.startedAt !== null || s.maxSpeedKmh > 0;
     if (r.rideDist) r.rideDist.textContent = has ? `${(s.distanceKm * (distLabel === 'mi' ? 0.621371 : 1)).toFixed(2)} ${distLabel}` : '—';
-    if (r.rideTime) r.rideTime.textContent = has ? `${mmss(s.movingMs)} moving` : '—';
+    if (r.rideTime) r.rideTime.textContent = has ? tr('ride.moving', { time: mmss(s.movingMs) }) : '—';
     if (r.rideMax) r.rideMax.textContent = has ? `${(s.maxSpeedKmh * f).toFixed(1)} ${speedLabel}` : '—';
     if (r.rideClimb) r.rideClimb.textContent = has ? `+${s.climbM} / −${s.descentM} m` : '—';
     if (r.rideAccel) r.rideAccel.textContent = has ? `${s.maxAccel} / ${s.maxDecel} m/s²` : '—';
     if (r.rideSmooth) r.rideSmooth.textContent = s.smoothness === null ? '—' : `${s.smoothness} / 100`;
-    if (r.rideKicks) r.rideKicks.textContent = has ? `${s.kicks} (${s.shiftKicks} shifts)` : '—';
+    if (r.rideKicks) r.rideKicks.textContent = has ? tr('ride.kicks', { kicks: s.kicks, shifts: s.shiftKicks }) : '—';
     if (r.rideJerk) r.rideJerk.textContent = s.fwdRms === null ? '—' : `${s.fwdRms} / ${s.vertRms} m/s³`;
   }
 
@@ -1780,11 +1783,11 @@ export class Dashboard {
         if (now < (this._exitArmedUntil || 0)) {
           this._exitArmedUntil = 0;
           try { window.close(); } catch { /* not allowed */ }
-          this._toast('Press Back once more to exit');
+          this._toast(tr('toast.backOnce'));
           return; // stay on the root entry: the next Back leaves the app
         }
         this._exitArmedUntil = now + 2000;
-        this._toast('Press Back again to exit');
+        this._toast(tr('toast.back'));
         history.pushState({ ix7: 'app' }, '');
       } else if (r.settingsView && !r.settingsView.hidden) {
         this._closeSettings();
@@ -1855,7 +1858,7 @@ export class Dashboard {
     for (const i of hits) {
       const s = this.plan.steps[i];
       debugLog.log('plan', `step ${i + 1}: ${this.plan.done[i]}/${s.count} ${s.text}`);
-      if (this.plan.done[i] <= s.count) this._toast(`Step ${i + 1}: ${this.plan.done[i]} of ${s.count}${this.plan.done[i] === s.count ? ' ✓' : ''}`);
+      if (this.plan.done[i] <= s.count) this._toast(`${tr('plan.step', { i: i + 1, done: this.plan.done[i], count: s.count })}${this.plan.done[i] === s.count ? ' ✓' : ''}`);
     }
     this._renderPlan();
   }
@@ -1871,9 +1874,9 @@ export class Dashboard {
   _renderPlan() {
     const r = this._refs;
     const p = this.plan;
-    if (r.planBtn) r.planBtn.textContent = p ? `Plan ${p.finished}/${p.steps.length}` : 'Plan';
+    if (r.planBtn) r.planBtn.textContent = p ? tr('plan.btn', { done: p.finished, total: p.steps.length }) : tr('nav.plan');
     if (!r.planPanel || r.planPanel.hidden || typeof document === 'undefined') return;
-    r.planName.textContent = p ? p.name : 'No test plan loaded';
+    r.planName.textContent = p ? p.name : tr('plan.none');
     r.planResetBtn.hidden = !p;
     r.planList.replaceChildren(...(p ? p.steps : []).map((s, i) => {
       const ok = p.done[i] >= s.count;
@@ -1900,7 +1903,7 @@ export class Dashboard {
       ...(x ? { W: x.power, A: x.current } : {}),
       gearboxMode: this.gearbox.mode,
     });
-    if (r.markLabel) r.markLabel.textContent = `Marker ${this._markN} saved`;
+    if (r.markLabel) r.markLabel.textContent = tr('marker.saved', { n: this._markN });
     r.markText.value = '';
     r.markForm.hidden = false;
     this._markTimer = setTimeout(() => this._closeMarker(), MARK_TEXT_MS);
@@ -1922,13 +1925,13 @@ export class Dashboard {
     const r = this._refs;
     const sync = () => {
       if (r.debugToggleBtn) {
-        r.debugToggleBtn.textContent = `Debug log: ${debugLog.enabled ? 'ON' : 'off'}`;
+        r.debugToggleBtn.textContent = tr(debugLog.enabled ? 'toggle.debug.on' : 'toggle.debug.off');
         r.debugToggleBtn.setAttribute?.('aria-pressed', String(debugLog.enabled));
         r.debugToggleBtn.classList?.toggle('active', debugLog.enabled);
       }
       if (r.markBtn) r.markBtn.hidden = !debugLog.enabled;
       if (r.planBtn && r.planBtn.hidden !== !debugLog.enabled) { r.planBtn.hidden = !debugLog.enabled; if (r.planBtn.hidden) this._showPlan(false); }
-      if (r.debugInfo) r.debugInfo.textContent = `${debugLog.lines.length} lines kept on this device`;
+      if (r.debugInfo) r.debugInfo.textContent = debugLog.lines.length === 1 ? tr('debug.kept.one') : tr('debug.kept', { n: debugLog.lines.length });
     };
     if (r.debugToggleBtn) r.debugToggleBtn.addEventListener('click', () => debugLog.setEnabled(!debugLog.enabled));
     if (r.debugDownloadBtn) r.debugDownloadBtn.addEventListener('click', () => debugLog.download());
@@ -1938,7 +1941,7 @@ export class Dashboard {
       r.planBtn.addEventListener('click', () => this._showPlan(r.planPanel.hidden));
       r.planCloseBtn?.addEventListener('click', () => this._showPlan(false));
       r.planResetBtn?.addEventListener('click', () => {
-        if (this.plan && window.confirm('Set all counts of the test plan to 0?')) this.loadTestPlan({ name: this.plan.name, steps: this.plan.steps });
+        if (this.plan && window.confirm(tr('plan.confirmReset'))) this.loadTestPlan({ name: this.plan.name, steps: this.plan.steps });
       });
       this._renderPlan();
     }
@@ -1951,7 +1954,7 @@ export class Dashboard {
     if (r.autoLightBtn) {
       const syncAutoLight = () => {
         const on = autoLightEnabled();
-        r.autoLightBtn.textContent = `Auto headlight at sunset: ${on ? 'ON' : 'off'}`;
+        r.autoLightBtn.textContent = tr(on ? 'toggle.autoLight.on' : 'toggle.autoLight.off');
         r.autoLightBtn.setAttribute?.('aria-pressed', String(on));
         r.autoLightBtn.classList?.toggle('active', on);
       };
@@ -1968,7 +1971,7 @@ export class Dashboard {
         const on = loadPrefs().soonDown === true;
         this.gearbox.soonDown = on;
         if (this.simulator?.gearbox) this.simulator.gearbox.soonDown = on;
-        r.soonDownBtn.textContent = `Sooner downshift: ${on ? 'ON' : 'off'}`;
+        r.soonDownBtn.textContent = tr(on ? 'toggle.soonDown.on' : 'toggle.soonDown.off');
         r.soonDownBtn.setAttribute?.('aria-pressed', String(on));
         r.soonDownBtn.classList?.toggle('active', on);
       };
@@ -1983,7 +1986,7 @@ export class Dashboard {
     if (r.restoreStateBtn) {
       const syncRestore = () => {
         const on = restoreEnabled();
-        r.restoreStateBtn.textContent = `Restore last state on connect: ${on ? 'ON' : 'off'}`;
+        r.restoreStateBtn.textContent = tr(on ? 'toggle.restore.on' : 'toggle.restore.off');
         r.restoreStateBtn.setAttribute?.('aria-pressed', String(on));
         r.restoreStateBtn.classList?.toggle('active', on);
       };
@@ -2019,15 +2022,15 @@ export class Dashboard {
       // second tap while connecting = cancel (the system dialog / GATT connect can hang)
       debugLog.log('ui', 'connect tapped while connecting: cancel');
       this.ble.cancelConnect?.();
-      this._setStatus('Connect cancelled', '');
+      this._setStatus('status.connCancelled', '');
       return;
     }
     try {
       if (!this.ble.connected) {
         this._connectBusy = true;
-        this._setStatus('Connecting…', 'warn');
+        this._setStatus('status.connecting', 'warn');
         this._setConnectingUI(true);
-        this.ble.onConnectProgress = (n) => { if (n > 1) this._setStatus(`Connecting… (try ${n})`, 'warn'); };
+        this.ble.onConnectProgress = (n) => { if (n > 1) this._setStatus('status.connectingTry', 'warn', { n }); };
         const device = await this.ble.scan();
         await this.ble.connect(device);
         this._startBleTelemetry();
@@ -2042,10 +2045,10 @@ export class Dashboard {
         this.connected = false;
         this.gearbox.setConnectionState(false);
         this.gearbox.setWakeLock(false);
-        this._setStatus('Offline', '');
+        this._setStatus('status.offline', '');
       }
     } catch (err) {
-      if (!this.ble.intentionalDisconnect) this._setStatus('BLE error: ' + err.message, 'error');
+      if (!this.ble.intentionalDisconnect) this._setStatus('status.bleError', 'error', { err: err.message });
     } finally {
       this._connectBusy = false;
       this._setConnectingUI(false);
@@ -2089,7 +2092,7 @@ export class Dashboard {
       return;
     }
     if (!this.ble || !this.ble.connected) {
-      this._setStatus('Not connected — switch to Demo mode', 'warn');
+      this._setStatus('status.notConnected', 'warn');
       return false;
     }
     try {
@@ -2098,7 +2101,7 @@ export class Dashboard {
     } catch (err) {
       debugLog.log('ui', `write failed cmd=0x${ctl.cmd.toString(16)}`, err.message);
       if (err.message === 'confirmation timeout') return false; // frequent on a busy link; gear writes are re-sent by the resync above
-      this._setStatus('Write failed: ' + err.message, 'error');
+      this._setStatus('status.writeFailed', 'error', { err: err.message });
       return false;
     }
   }
